@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
-  AlarmClock, ArrowRight, CalendarClock, Activity, Plus, Sun, Sunrise, Sunset,
+  AlarmClock, ArrowRight, CalendarClock, Activity, Plus, Sun, Sunrise, Sunset, Snowflake,
 } from "lucide-react";
 import {
   Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis,
@@ -39,6 +39,7 @@ export default function Dashboard() {
   const { user } = useAuth();
   const navigate = useNavigate();
   const [data, setData] = useState(null);
+  const [stale, setStale] = useState([]);
   const [loading, setLoading] = useState(true);
   const { text: hello, Icon: HelloIcon } = greeting();
 
@@ -46,6 +47,9 @@ export default function Dashboard() {
     api.get("/dashboard")
       .then((r) => setData(r.data))
       .finally(() => setLoading(false));
+    api.get("/leads/stale", { params: { days: 7 } })
+      .then((r) => setStale(r.data))
+      .catch(() => {});
   }, []);
 
   const pipeline = useMemo(
@@ -205,6 +209,46 @@ export default function Dashboard() {
           </CardContent>
         </Card>
       </div>
+
+      {/* Leads going quiet */}
+      {stale.length > 0 && (
+        <Card>
+          <CardHeader className="pb-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <CardTitle className="font-display text-base">Going quiet</CardTitle>
+                <p className="text-sm text-muted-foreground">
+                  No follow-up scheduled and no activity for a week. A quick call here usually pays off.
+                </p>
+              </div>
+              <span className="num rounded-full bg-warning-soft px-2.5 py-1 text-xs font-bold text-warning">
+                {stale.length} lead{stale.length > 1 ? "s" : ""}
+              </span>
+            </div>
+          </CardHeader>
+          <CardContent>
+            <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+              {stale.slice(0, 6).map((l) => (
+                <button
+                  key={l.id}
+                  onClick={() => navigate(`/app/crm?open=${l.id}`)}
+                  data-testid={`stale-${l.lead_no}`}
+                  className="flex items-center gap-3 rounded-lg border border-border p-3 text-left transition-all hover:-translate-y-0.5 hover:border-warning/50 hover:shadow-sm"
+                >
+                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-warning-soft text-warning">
+                    <Snowflake className="h-4 w-4" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-semibold">{l.customer_name}</span>
+                    <span className="block truncate text-xs text-muted-foreground">{l.company || l.phone}</span>
+                  </span>
+                  <span className="num whitespace-nowrap text-xs font-medium text-warning">{l.days_idle}d</span>
+                </button>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Recent activity */}
       <Card>

@@ -95,6 +95,142 @@ async def statuses(user: dict = Depends(get_current_user)):
     return LEAD_STATUSES
 
 
+@router.get("/leads/stale")
+async def stale_leads(days: int = 7, user: dict = Depends(require("crm", "view"))):
+    """Leads with no follow-up and no update for N days - the ones that quietly die."""
+    cutoff = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=days)).isoformat()
+    query = lead_scope(user, {
+        "status": {"$nin": ["Converted", "Lost", "Invoice Created"]},
+        "updated_at": {"$lt": cutoff},
+    })
+    leads = await db.leads.find(query, {"_id": 0}).sort("updated_at", 1).to_list(50)
+    out = []
+    for l in leads:
+        pending = await db.followups.count_documents(
+            {"lead_id": l["id"], "status": {"$ne": "Completed"}})
+        if pending == 0:
+            days_idle = (dt.datetime.now(dt.timezone.utc)
+                         - dt.datetime.fromisoformat(l["updated_at"])).days
+            l["days_idle"] = days_idle
+            out.append(l)
+    return out[:20]
+
+
+@router.get("/leads/duplicates")
+async def find_duplicates(phone: str = "", email: str = "", user: dict = Depends(require("crm", "view"))):
+    """Warn before a second person enters the same enquiry."""
+    ors = []
+    if phone and len(phone) >= 6:
+        digits = "".join(c for c in phone if c.isdigit())[-8:]
+        if digits:
+            ors.append({"phone": {"$regex": digits}})
+            ors.append({"alt_phone": {"$regex": digits}})
+    if email:
+        ors.append({"email": {"$regex": f"^{email}$", "$options": "i"}})
+    if not ors:
+        return {"matches": []}
+    # duplicate check ignores ownership on purpose, but only exposes minimal fields
+    rows = await db.leads.find({"$or": ors}, {
+        "_id": 0, "id": 1, "lead_no": 1, "customer_name": 1, "company": 1,
+        "phone": 1, "status": 1, "assigned_to_name": 1, "created_at": 1,
+    }).limit(5).to_list(5)
+    return {"matches": rows}
+
+
+class BulkIn(BaseModel):
+    ids: List[str]
+    status: Optional[str] = None
+    assigned_to: Optional[str] = None
+
+
+@router.post("/leads/bulk")
+async def bulk_update(body: BulkIn, user: dict = Depends(require("crm", "edit"))):
+    if not body.ids:
+        raise HTTPException(400, "Select at least one lead.")
+    allowed = await db.leads.find(lead_scope(user, {"id": {"$in": body.ids}}), {"_id": 0}).to_list(500)
+    if not allowed:
+        raise HTTPException(404, "None of the selected leads are available to you.")
+    ids = [l["id"] for l in allowed]
+    upd = {"updated_at": now_iso()}
+    if body.status:
+        upd["status"] = body.status
+    assignee = None
+    if body.assigned_to:
+        if user.get("role") != "admin" and any(l.get("assigned_to") for l in allowed):
+            raise HTTPException(403, "Only an administrator can reassign leads in bulk.")
+        assignee = await db.users.find_one({"id": body.assigned_to}, {"_id": 0})
+        if not assignee:
+            raise HTTPException(404, "Selected salesperson not found.")
+        upd["assigned_to"] = assignee["id"]
+        upd["assigned_to_name"] = assignee["name"]
+    await db.leads.update_many({"id": {"$in": ids}}, {"$set": upd})
+    if assignee:
+        for l in allowed:
+            hist = (l.get("assignment_history") or []) + [{
+                "at": now_iso(), "from": l.get("assigned_to_name", ""),
+                "to": assignee["name"], "by": user["name"], "reason": "Bulk reassignment"}]
+            await db.leads.update_one({"id": l["id"]}, {"$set": {"assignment_history": hist}})
+        await notify(assignee["id"], f"{len(ids)} leads assigned to you",
+                     f"{user['name']} assigned {len(ids)} leads to you in a bulk action.", "info", "/app/crm")
+    await log(user, "update", "crm", f"Bulk updated {len(ids)} leads",
+              ", ".join(l.get("lead_no", "") for l in allowed[:6]),
+              [{"field": k, "from": "(multiple)", "to": v} for k, v in upd.items() if k != "updated_at"])
+    return {"ok": True, "updated": len(ids)}
+
+
+class ImportRow(BaseModel):
+    customer_name: str
+    company: Optional[str] = ""
+    phone: Optional[str] = ""
+    email: Optional[str] = ""
+    city: Optional[str] = ""
+    state: Optional[str] = ""
+    product: Optional[str] = ""
+    source: Optional[str] = "Import"
+    inquiry: Optional[str] = ""
+    notes: Optional[str] = ""
+
+
+class ImportIn(BaseModel):
+    rows: List[ImportRow]
+    assigned_to: Optional[str] = ""
+    skip_duplicates: bool = True
+
+
+@router.post("/leads/import")
+async def import_leads(body: ImportIn, user: dict = Depends(require("crm", "add"))):
+    assignee = None
+    if body.assigned_to:
+        assignee = await db.users.find_one({"id": body.assigned_to}, {"_id": 0})
+    created, skipped = 0, 0
+    for row in body.rows:
+        if not row.customer_name.strip():
+            skipped += 1
+            continue
+        if body.skip_duplicates and row.phone:
+            digits = "".join(c for c in row.phone if c.isdigit())[-8:]
+            if digits and await db.leads.count_documents({"phone": {"$regex": digits}}):
+                skipped += 1
+                continue
+        lead_no = await next_number("lead")
+        await db.leads.insert_one({
+            **row.model_dump(),
+            "id": new_id(), "lead_no": lead_no, "alt_phone": "", "address": "",
+            "status": "New Inquiry", "value": 0, "attachments": [], "is_customer": False,
+            "assigned_to": assignee["id"] if assignee else "",
+            "assigned_to_name": assignee["name"] if assignee else "",
+            "created_by": user["id"], "created_by_name": user["name"],
+            "created_at": now_iso(), "updated_at": now_iso(),
+            "assignment_history": ([{"at": now_iso(), "to": assignee["name"], "by": user["name"]}] if assignee else []),
+        })
+        created += 1
+    await log(user, "create", "crm", f"Imported {created} leads from a file", "bulk import")
+    if assignee and created:
+        await notify(assignee["id"], f"{created} imported leads assigned to you",
+                     f"{user['name']} imported {created} leads and assigned them to you.", "info", "/app/crm")
+    return {"created": created, "skipped": skipped}
+
+
 @router.get("/leads/{lid}")
 async def get_lead(lid: str, user: dict = Depends(require("crm", "view"))):
     lead = await db.leads.find_one(lead_scope(user, {"id": lid}), {"_id": 0})

@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useState } from "react";
 import {
   ArrowDownToLine, ArrowUpFromLine, Boxes, Download, Loader2, PackageMinus,
-  ScanLine, Search,
+  ScanLine, Search, ShoppingCart, Sparkles,
 } from "lucide-react";
+import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { api, errMsg } from "@/lib/api";
 import { downloadCSV, fdatetime, money } from "@/lib/format";
@@ -20,6 +21,7 @@ import {
 } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Field } from "@/pages/crm/LeadForm";
+import { Checkbox } from "@/components/ui/checkbox";
 import { cn } from "@/lib/utils";
 
 const REASONS_IN = ["Purchase order received", "Supplier invoice entry", "Manual stock entry", "Customer return", "Stock correction"];
@@ -27,6 +29,9 @@ const REASONS_OUT = ["Dispatched against invoice", "Sample / demo", "Damaged", "
 
 export default function Inventory() {
   const { can } = useAuth();
+  const navigate = useNavigate();
+  const [reorder, setReorder] = useState([]);
+  const [picked, setPicked] = useState([]);
   const [rows, setRows] = useState([]);
   const [moves, setMoves] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -44,11 +49,12 @@ export default function Inventory() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [inv, mv] = await Promise.all([
+      const [inv, mv, ro] = await Promise.all([
         api.get("/inventory", { params: { q, category, low_only: lowOnly } }),
         api.get("/inventory/moves"),
+        api.get("/inventory/reorder").catch(() => ({ data: [] })),
       ]);
-      setRows(inv.data); setMoves(mv.data);
+      setRows(inv.data); setMoves(mv.data); setReorder(ro.data);
     } catch (e) { toast.error(errMsg(e)); } finally { setLoading(false); }
   }, [q, category, lowOnly]);
 
@@ -138,6 +144,51 @@ export default function Inventory() {
     { key: "staff", label: "By", align: "right", render: (r) => <span className="text-xs text-muted-foreground">{r.staff}<br />{fdatetime(r.created_at)}</span> },
   ];
 
+  const reorderColumns = [
+    {
+      key: "select", label: "", className: "w-10", hideMobile: true,
+      render: (r) => (
+        <Checkbox
+          checked={picked.includes(r.product_id)}
+          onCheckedChange={() => setPicked((p) => p.includes(r.product_id) ? p.filter((x) => x !== r.product_id) : [...p, r.product_id])}
+          data-testid={`pick-${r.sku}`}
+        />
+      ),
+    },
+    {
+      key: "product", label: "Product",
+      render: (r) => (
+        <div className="min-w-0">
+          <p className="truncate text-sm font-semibold">{r.product_name}</p>
+          <p className="num truncate text-xs text-muted-foreground">{r.sku} . {r.category}</p>
+        </div>
+      ),
+    },
+    { key: "qty", label: "In stock", align: "right", render: (r) => <span className="num text-sm font-bold text-destructive">{r.qty}</span> },
+    { key: "min_stock", label: "Min level", align: "right", render: (r) => <span className="num text-sm text-muted-foreground">{r.min_stock}</span>, hideMobile: true },
+    { key: "suggested_qty", label: "Order qty", align: "right", render: (r) => <span className="num text-sm font-bold text-primary">{r.suggested_qty}</span> },
+    { key: "supplier_name", label: "Supplier", render: (r) => <span className="text-sm">{r.supplier_name || "Not set"}</span> },
+    { key: "estimated_value", label: "Est. cost", align: "right", render: (r) => <span className="num text-sm">{money(r.estimated_value)}</span> },
+  ];
+
+  const startPO = () => {
+    const items = reorder.filter((r) => picked.includes(r.product_id));
+    const supplier = items.find((i) => i.supplier_id) || {};
+    const others = items.filter((i) => i.supplier_id && i.supplier_id !== supplier.supplier_id);
+    sessionStorage.setItem("mv_po_draft", JSON.stringify({
+      supplier_id: supplier.supplier_id || "",
+      supplier_name: supplier.supplier_name || "",
+      items: items.map((i) => ({
+        product_id: i.product_id, name: i.product_name, description: "",
+        qty: i.suggested_qty, price: i.purchase_cost, tax_rate: 18,
+      })),
+    }));
+    if (others.length) {
+      toast.warning("These products come from more than one supplier. Please review the supplier on the purchase order.");
+    }
+    navigate("/app/purchase-orders?new=1&reorder=1");
+  };
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -178,6 +229,10 @@ export default function Inventory() {
       <Tabs defaultValue="stock">
         <TabsList>
           <TabsTrigger value="stock" data-testid="tab-stock">Stock</TabsTrigger>
+          <TabsTrigger value="reorder" data-testid="tab-reorder">
+            Reorder
+            {reorder.length > 0 && <span className="num ml-1.5 rounded-full bg-destructive px-1.5 text-[10px] font-bold text-destructive-foreground">{reorder.length}</span>}
+          </TabsTrigger>
           <TabsTrigger value="moves" data-testid="tab-moves">Movement history</TabsTrigger>
         </TabsList>
 
@@ -199,6 +254,41 @@ export default function Inventory() {
           {loading ? <LoadingRows /> : (
             <DataTable columns={columns} rows={rows}
               empty={<EmptyState icon={Boxes} title="No stock records" description="Add products from Admin Settings and they will appear here." />} />
+          )}
+        </TabsContent>
+
+        <TabsContent value="reorder" className="mt-5 space-y-4">
+          <div className="flex items-start gap-3 rounded-xl border border-primary/25 bg-primary-soft/50 px-4 py-3">
+            <Sparkles className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
+            <p className="text-sm text-foreground/80">
+              Suggested quantities bring each item back to roughly twice its minimum level.
+              Tick what you want and we will start a purchase order with the supplier, products,
+              cost and tax already filled in.
+            </p>
+          </div>
+
+          {reorder.length === 0 ? (
+            <EmptyState icon={ShoppingCart} title="Nothing to reorder"
+              description="Every product is comfortably above its minimum stock level." />
+          ) : (
+            <>
+              <DataTable columns={reorderColumns} rows={reorder} rowKey="product_id"
+                empty={<EmptyState icon={ShoppingCart} title="Nothing to reorder" />} />
+              {picked.length > 0 && (
+                <div className="sticky bottom-4 z-30 flex flex-col gap-3 rounded-xl border border-border bg-card p-3 shadow-lg sm:flex-row sm:items-center">
+                  <p className="flex-1 text-sm font-semibold">
+                    {picked.length} product{picked.length > 1 ? "s" : ""} selected
+                    <span className="ml-2 num font-normal text-muted-foreground">
+                      approx {money(reorder.filter((r) => picked.includes(r.product_id)).reduce((a, r) => a + r.estimated_value, 0), true)}
+                    </span>
+                  </p>
+                  <Button variant="ghost" size="sm" onClick={() => setPicked([])}>Clear</Button>
+                  <Button onClick={startPO} data-testid="create-po-from-reorder">
+                    <ShoppingCart className="h-4 w-4" /> Create purchase order
+                  </Button>
+                </div>
+              )}
+            </>
           )}
         </TabsContent>
 

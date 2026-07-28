@@ -44,6 +44,27 @@ export const DocumentForm = ({ kind, open, onOpenChange, doc, presetLeadId, onSa
         status: "Draft", supplier_id: "", supplier_name: "", purpose: "Stock Replenishment",
         payment_terms: "50% advance, balance before dispatch",
       };
+      // Reorder hand-off from Inventory -> pre-fills supplier and product lines
+      if (!doc && kind === "purchase-orders") {
+        try {
+          const raw = sessionStorage.getItem("mv_po_draft");
+          if (raw) {
+            const draft = JSON.parse(raw);
+            sessionStorage.removeItem("mv_po_draft");
+            const sup = (s.data || []).find((x) => x.id === draft.supplier_id);
+            Object.assign(base, {
+              supplier_id: draft.supplier_id || "",
+              supplier_name: draft.supplier_name || "",
+              purpose: "Stock Replenishment",
+              items: draft.items?.length ? draft.items : [emptyItem()],
+              notes: "Raised from low stock reorder suggestions.",
+              ...(sup ? { email: sup.email, phone: sup.phone, address: sup.address, gstin: sup.gstin,
+                          payment_terms: sup.payment_terms || base.payment_terms } : {}),
+            });
+          }
+        } catch { /* ignore */ }
+      }
+
       if (doc) setForm({ ...base, ...doc, items: doc.items?.length ? doc.items : [emptyItem()] });
       else {
         if (presetLeadId) {

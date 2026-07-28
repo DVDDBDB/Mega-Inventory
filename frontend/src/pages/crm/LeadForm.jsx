@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Loader2 } from "lucide-react";
+import { AlertTriangle, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { api, errMsg } from "@/lib/api";
 import { Button } from "@/components/ui/button";
@@ -28,7 +28,23 @@ export const LeadForm = ({ open, onOpenChange, lead, onSaved }) => {
   const [products, setProducts] = useState([]);
   const [staff, setStaff] = useState([]);
   const [busy, setBusy] = useState(false);
+  const [dupes, setDupes] = useState([]);
   const editing = !!lead?.id;
+
+  useEffect(() => {
+    if (editing || !open) { setDupes([]); return; }
+    const phone = form.phone || "";
+    const email = form.email || "";
+    if (phone.replace(/\D/g, "").length < 6 && !email.includes("@")) { setDupes([]); return; }
+    const t = setTimeout(async () => {
+      try {
+        const { data } = await api.get("/leads/duplicates", { params: { phone, email } });
+        setDupes(data.matches || []);
+      } catch { /* ignore */ }
+    }, 500);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line
+  }, [form.phone, form.email, open, editing]);
 
   useEffect(() => {
     if (!open) return;
@@ -73,6 +89,27 @@ export const LeadForm = ({ open, onOpenChange, lead, onSaved }) => {
         </DialogHeader>
 
         <form onSubmit={submit} className="space-y-6">
+          {dupes.length > 0 && (
+            <div className="rounded-xl border border-warning/40 bg-warning-soft p-4">
+              <p className="flex items-center gap-2 text-sm font-semibold text-warning">
+                <AlertTriangle className="h-4 w-4" />
+                This enquiry may already exist
+              </p>
+              <div className="mt-2 space-y-1.5">
+                {dupes.map((d) => (
+                  <p key={d.id} className="text-xs text-foreground">
+                    <span className="num font-semibold">{d.lead_no}</span> &mdash; {d.customer_name}
+                    {d.company ? ` (${d.company})` : ""} . {d.status}
+                    {d.assigned_to_name ? ` . handled by ${d.assigned_to_name}` : " . unassigned"}
+                  </p>
+                ))}
+              </div>
+              <p className="mt-2 text-[11px] text-foreground/70">
+                You can still save this lead if it is genuinely a new enquiry.
+              </p>
+            </div>
+          )}
+
           <section className="space-y-4">
             <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Contact</p>
             <div className="grid gap-4 sm:grid-cols-2">

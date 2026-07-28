@@ -13,6 +13,7 @@ import Dashboard from "@/pages/Dashboard";
 import CRM from "@/pages/crm/CRM";
 import Customers from "@/pages/Customers";
 import Documents from "@/pages/documents/Documents";
+import Receivables from "@/pages/Receivables";
 import Inventory from "@/pages/Inventory";
 import Profile from "@/pages/Profile";
 import Analytics from "@/pages/Analytics";
@@ -39,6 +40,7 @@ export default function App() {
                 <Route path="quotations" element={<RequireModule module="quotations"><Documents kind="quotations" /></RequireModule>} />
                 <Route path="proformas" element={<RequireModule module="proformas"><Documents kind="proformas" /></RequireModule>} />
                 <Route path="invoices" element={<RequireModule module="invoices"><Documents kind="invoices" /></RequireModule>} />
+                <Route path="receivables" element={<RequireModule module="invoices"><Receivables /></RequireModule>} />
                 <Route path="purchase-orders" element={<RequireModule module="purchase_orders"><Documents kind="purchase-orders" /></RequireModule>} />
                 <Route path="inventory" element={<RequireModule module="inventory"><Inventory /></RequireModule>} />
                 <Route path="profile" element={<Profile />} />

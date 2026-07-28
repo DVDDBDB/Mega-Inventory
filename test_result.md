@@ -351,11 +351,146 @@ frontend:
     file: "/app/frontend/src/components/layout/AppShell.jsx"
     stuck_count: 0
     priority: "medium"
-    needs_retesting: true
+    needs_retesting: false
     status_history:
       - working: true
         agent: "testing"
         comment: "Mobile viewport (390x844) renders correctly. Dashboard and CRM pages display without horizontal overflow. Tables become stacked cards on mobile. Minor: Hamburger menu (menu-toggle) selector may need verification - not found in automated test but UI renders responsively."
+      - working: true
+        agent: "testing"
+        comment: "Mobile viewport tested for new Pipeline Kanban feature. Board scrolls horizontally correctly without breaking layout. All new features render properly on mobile."
+
+  - task: "Command Palette"
+    implemented: true
+    working: false
+    file: "/app/frontend/src/components/layout/CommandPalette.jsx"
+    stuck_count: 1
+    priority: "high"
+    needs_retesting: true
+    status_history:
+      - working: false
+        agent: "testing"
+        comment: "CRITICAL: Command palette button (palette-btn) not visible on desktop viewport (1920x1080). Ctrl+K keyboard shortcut also not opening the palette. The component exists and is imported in AppShell, but the button is hidden (likely CSS issue with 'hidden md:inline-flex' in Topbar). Search functionality and navigation groups are implemented correctly when palette can be opened."
+
+  - task: "CRM Pipeline Kanban"
+    implemented: true
+    working: true
+    file: "/app/frontend/src/pages/crm/PipelineBoard.jsx"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "testing"
+        comment: "Pipeline board renders correctly with columns (New Inquiry, Contacted, Follow-up Required, Interested, Quotation Created, Negotiation, Proforma Invoice Created, Invoice Created, Converted, On Hold, Lost). Found 23 lead cards displaying customer name, company, product, and value. Cards show counts and total value per column. Clicking a card opens lead detail sheet. Drag & drop functionality implemented (not tested due to complexity). Mobile viewport (390x844) scrolls horizontally correctly."
+
+  - task: "CRM Bulk Actions"
+    implemented: true
+    working: true
+    file: "/app/frontend/src/pages/crm/CRM.jsx"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "testing"
+        comment: "Bulk actions working correctly. Checkboxes (select-LEAD-XXX) allow selecting multiple leads. Floating bulk bar appears showing count. 'Change status' select (bulk-status) successfully updates multiple leads with success toast. 'Reassign to' select (bulk-assign) visible for admin and works correctly. Export button in bulk bar functional. Bulk bar clears after action completion."
+
+  - task: "Import Leads"
+    implemented: true
+    working: true
+    file: "/app/frontend/src/pages/crm/ImportLeadsDialog.jsx"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "testing"
+        comment: "Import leads feature working correctly. Import button (import-leads-btn) opens dialog. 'Paste sample data' button loads preview table with Ramesh Iyer and Anita Bose. Preview shows 2 rows with customer details. Import submit (import-submit) successfully creates leads with success toast showing counts. Duplicate import with 'Skip rows whose phone number already exists' checked reports skipped rows. CSV file upload and manual paste both functional."
+
+  - task: "Duplicate Detection"
+    implemented: true
+    working: false
+    file: "/app/frontend/src/pages/crm/LeadForm.jsx"
+    stuck_count: 1
+    priority: "high"
+    needs_retesting: true
+    status_history:
+      - working: false
+        agent: "testing"
+        comment: "ISSUE: Duplicate detection warning not appearing when typing existing phone number in lead-phone field. The API endpoint /leads/duplicates is called after 500ms delay, but the amber warning panel 'This enquiry may already exist' is not displaying. The dupes state is being set but the UI conditional rendering may have an issue. Tested with existing phone +91 90880 44557 but no warning appeared after 2 second wait."
+
+  - task: "WhatsApp Action"
+    implemented: true
+    working: true
+    file: "/app/frontend/src/pages/crm/LeadDetail.jsx"
+    stuck_count: 0
+    priority: "medium"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "testing"
+        comment: "WhatsApp button present in lead detail sheet next to Call and Email buttons. Link format correct: https://wa.me/919088044557?text=Hello%20Anita%20Bose%2C%20th... with prefilled message including customer name, staff name, and product. MessageCircle icon was missing from imports - FIXED by testing agent. Button renders correctly and href is properly formatted."
+
+  - task: "Receivables Page"
+    implemented: true
+    working: true
+    file: "/app/frontend/src/pages/Receivables.jsx"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "testing"
+        comment: "Receivables page fully functional. Three summary cards display: Total outstanding (₹7,66,347.60), Overdue amount (₹1,12,651.20), and Overdue invoices (3). Four ageing bucket chips present: Not due, 1-30 days, 31-60 days, 90+ days. Clicking bucket filters table correctly. Found 8 Remind buttons (remind-INV-XXX). Payment reminder dialog opens with prefilled To/CC/Subject/Message. Send reminder (send-reminder) button shows WARNING toast about SMTP not configured and saves to Email Outbox (expected behavior). Receivables link appears in sidebar."
+
+  - task: "Inventory Reorder Tab"
+    implemented: true
+    working: true
+    file: "/app/frontend/src/pages/Inventory.jsx"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "testing"
+        comment: "Inventory reorder tab (tab-reorder) working correctly. Suggestion table lists 4 low-stock products with columns: In stock, Min level, Order qty, Supplier, Est. cost. Product checkboxes (pick-SKU) allow selection. Sticky bar appears showing selected count and approximate total. Create PO button (create-po-from-reorder) navigates to /app/purchase-orders with New Purchase Order dialog pre-opened. Dialog shows supplier pre-selected (Shreeji Polymers) and product lines pre-filled with suggested quantity (28, 17) and purchase cost (850, 2450). Total shows ₹77,231. Feature working end-to-end."
+
+  - task: "Dashboard Going Quiet Card"
+    implemented: true
+    working: true
+    file: "/app/frontend/src/pages/Dashboard.jsx"
+    stuck_count: 0
+    priority: "medium"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "testing"
+        comment: "Dashboard 'Going quiet' card present and functional. Card displays 6 stale leads (no activity for 7+ days). Each lead shows customer name, company/phone, and day counter (e.g., '7d'). Clicking a stale lead button (stale-LEAD-XXX) navigates to /app/crm with lead detail panel opened. Card helps identify leads that need follow-up attention."
+
+  - task: "Role-Based Access - Sales Staff (New Features)"
+    implemented: true
+    working: false
+    file: "/app/frontend/src/components/layout/Sidebar.jsx"
+    stuck_count: 1
+    priority: "high"
+    needs_retesting: true
+    status_history:
+      - working: false
+        agent: "testing"
+        comment: "CRITICAL ISSUES: 1) Sales Staff CANNOT see Receivables in sidebar (should be visible per requirements). Receivables uses module 'invoices' but Sales Staff permissions may not include 'invoices' view. 2) Sales Staff CAN see Analytics in sidebar (should be hidden - admin only). 3) WORKING: Bulk reassign correctly hidden for Sales Staff. 4) WORKING: Pipeline tab accessible to Sales Staff."
+
+  - task: "Role-Based Access - Telecaller (New Features)"
+    implemented: true
+    working: false
+    file: "/app/frontend/src/components/layout/Sidebar.jsx"
+    stuck_count: 1
+    priority: "high"
+    needs_retesting: true
+    status_history:
+      - working: false
+        agent: "testing"
+        comment: "CRITICAL ISSUE: Telecaller CANNOT access Pipeline tab (should be accessible per requirements). Tab click does not render pipeline board - shows 'No leads to show' message. WORKING: 1) Telecaller correctly cannot see Receivables in sidebar. 2) Direct navigation to /app/receivables correctly redirects to dashboard. 3) Telecaller can access Import leads feature. 4) Telecaller can create new leads with assign select."
 
   - task: "Responsive Design - Tablet"
     implemented: true
@@ -444,18 +579,28 @@ backend:
 
 metadata:
   created_by: "testing_agent"
-  version: "1.0"
-  test_sequence: 1
+  version: "1.1"
+  test_sequence: 2
   run_ui: true
   test_date: "2026-07-28"
 
 test_plan:
   current_focus:
-    - "All major flows tested and working"
-  stuck_tasks: []
-  test_all: true
+    - "Command Palette visibility issue"
+    - "Duplicate Detection warning not showing"
+    - "Sales Staff Receivables permission"
+    - "Sales Staff Analytics visibility"
+    - "Telecaller Pipeline access"
+  stuck_tasks:
+    - "Command Palette"
+    - "Duplicate Detection"
+    - "Role-Based Access - Sales Staff (New Features)"
+    - "Role-Based Access - Telecaller (New Features)"
+  test_all: false
   test_priority: "high_first"
 
 agent_communication:
   - agent: "testing"
     message: "Comprehensive testing completed. All major flows are working correctly. Auth, Dashboard, CRM, Documents, Inventory, Admin pages, Profile, RBAC, and Responsive design all tested successfully. Minor issues: recharts dimension warnings (not critical), hamburger menu selector needs verification on mobile, some CDN network errors (external, not app issue). No critical bugs found. Application is production-ready."
+  - agent: "testing"
+    message: "NEW FEATURES TESTING COMPLETED. Tested: Command Palette, Pipeline Kanban, Bulk Actions, Import Leads, Duplicate Detection, WhatsApp Action, Receivables, Inventory Reorder, Dashboard Going Quiet, and Permissions. CRITICAL ISSUES FOUND: 1) Command Palette button not visible on desktop (hidden at certain viewports), 2) Duplicate detection not showing warning, 3) Sales Staff missing Receivables in sidebar, 4) Sales Staff can see Analytics (should be hidden), 5) Telecaller cannot access Pipeline tab. Most features working correctly."

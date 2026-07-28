@@ -278,7 +278,7 @@ async def _seed_documents():
             await build("proformas", "proforma", lead, owner, "Sent", random.randint(10, 20), "proformas",
                         {"source_doc": q["number"]})
         if lead["status"] in ("Invoice Created", "Converted"):
-            inv = await build("invoices", "invoice", lead, owner, "Unpaid", random.randint(1, 12), "invoices")
+            inv = await build("invoices", "invoice", lead, owner, "Unpaid", random.randint(5, 110), "invoices")
             if random.random() > 0.4:
                 paid = inv["total"] if random.random() > 0.5 else round(inv["total"] * 0.5)
                 await db.invoices.update_one({"id": inv["id"]}, {"$set": {
@@ -357,7 +357,8 @@ async def _seed_leads():
             "product": prod["name"], "source": random.choice(SOURCES), "status": status,
             "assigned_to": owner["id"], "assigned_to_name": owner["name"],
             "created_by": creator["id"], "created_by_name": creator["name"],
-            "created_at": created.isoformat() + "T09:30:00+00:00", "updated_at": now_iso(),
+            "created_at": created.isoformat() + "T09:30:00+00:00",
+            "updated_at": created.isoformat() + "T09:30:00+00:00",
             "notes": "", "attachments": [], "value": prod["selling_price"] * random.randint(1, 8),
             "assignment_history": [{"at": created.isoformat(), "to": owner["name"], "by": (creator or {}).get("name", "System")}],
             "is_customer": status in ("Invoice Created", "Converted"),

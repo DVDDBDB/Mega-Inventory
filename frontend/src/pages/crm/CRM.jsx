@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
   AlarmClock, CalendarCheck2, CalendarClock, CalendarDays, Download, Filter,
-  Plus, Search, Users, X, CheckCircle2,
+  Plus, Search, Users, X, CheckCircle2, KanbanSquare, Upload, UserCog, ListFilter,
 } from "lucide-react";
 import { toast } from "sonner";
 import { api, errMsg } from "@/lib/api";
@@ -15,10 +15,13 @@ import { EmptyState, LoadingRows } from "@/components/common/EmptyState";
 import { UserAvatar } from "@/components/common/UserAvatar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { LeadForm } from "./LeadForm";
 import { LeadDetail } from "./LeadDetail";
+import { PipelineBoard } from "./PipelineBoard";
+import { ImportLeadsDialog } from "./ImportLeadsDialog";
 import { cn } from "@/lib/utils";
 
 const STATUSES = ["New Inquiry", "Contacted", "Follow-up Required", "Interested", "Quotation Created",
@@ -58,6 +61,10 @@ export default function CRM() {
   const [bucket, setBucket] = useState(params.get("bucket") || "today");
   const [followups, setFollowups] = useState([]);
   const [summary, setSummary] = useState({});
+
+  const [selected, setSelected] = useState([]);
+  const [importOpen, setImportOpen] = useState(false);
+  const [bulkBusy, setBulkBusy] = useState(false);
 
   const loadLeads = useCallback(async () => {
     setLoading(true);
@@ -105,6 +112,19 @@ export default function CRM() {
   };
 
   const columns = useMemo(() => [
+    ...(can("crm", "edit") ? [{
+      key: "select", label: "",
+      className: "w-10", hideMobile: true,
+      render: (r) => (
+        <div onClick={(e) => e.stopPropagation()}>
+          <Checkbox
+            checked={selected.includes(r.id)}
+            onCheckedChange={() => setSelected((s) => s.includes(r.id) ? s.filter((x) => x !== r.id) : [...s, r.id])}
+            data-testid={`select-${r.lead_no}`}
+          />
+        </div>
+      ),
+    }] : []),
     {
       key: "customer", label: "Customer",
       render: (r) => (
@@ -124,7 +144,17 @@ export default function CRM() {
     ...(isAdmin ? [{ key: "assigned", label: "Owner", render: (r) => <span className="text-sm">{r.assigned_to_name || "Unassigned"}</span> }] : []),
     { key: "value", label: "Value", align: "right", render: (r) => <span className="num text-sm font-semibold">{money(r.value)}</span> },
     { key: "created", label: "Created", align: "right", render: (r) => <span className="text-xs text-muted-foreground">{relative(r.created_at)}</span>, hideMobile: true },
-  ], [isAdmin]);
+  ], [isAdmin, selected, can]);
+
+  const bulkApply = async (patch) => {
+    setBulkBusy(true);
+    try {
+      const { data } = await api.post("/leads/bulk", { ids: selected, ...patch });
+      toast.success(`${data.updated} lead${data.updated > 1 ? "s" : ""} updated`);
+      setSelected([]);
+      loadLeads();
+    } catch (e) { toast.error(errMsg(e)); } finally { setBulkBusy(false); }
+  };
 
   return (
     <div className="space-y-6">
@@ -136,6 +166,11 @@ export default function CRM() {
           : "Your leads, conversations and reminders in one place."}
         actions={
           <>
+            {can("crm", "add") && (
+              <Button variant="outline" onClick={() => setImportOpen(true)} data-testid="import-leads-btn">
+                <Upload className="h-4 w-4" /> Import
+              </Button>
+            )}
             {can("crm", "export") && leads.length > 0 && (
               <Button variant="outline" onClick={exportCSV}><Download className="h-4 w-4" /> Export</Button>
             )}
@@ -150,8 +185,9 @@ export default function CRM() {
 
       <Tabs value={tab} onValueChange={(v) => { setTab(v); params.set("tab", v); setParams(params, { replace: true }); }}>
         <TabsList>
-          <TabsTrigger value="leads" data-testid="tab-leads">Leads {total > 0 && <span className="num ml-1.5 text-xs opacity-70">{total}</span>}</TabsTrigger>
-          <TabsTrigger value="followups" data-testid="tab-followups">Follow-ups</TabsTrigger>
+          <TabsTrigger value="leads" data-testid="tab-leads"><ListFilter className="mr-1.5 h-3.5 w-3.5" />Leads {total > 0 && <span className="num ml-1.5 text-xs opacity-70">{total}</span>}</TabsTrigger>
+          <TabsTrigger value="pipeline" data-testid="tab-pipeline"><KanbanSquare className="mr-1.5 h-3.5 w-3.5" />Pipeline</TabsTrigger>
+          <TabsTrigger value="followups" data-testid="tab-followups"><CalendarClock className="mr-1.5 h-3.5 w-3.5" />Follow-ups</TabsTrigger>
         </TabsList>
 
         {/* LEADS */}
@@ -226,6 +262,20 @@ export default function CRM() {
           )}
         </TabsContent>
 
+        {/* PIPELINE */}
+        <TabsContent value="pipeline" className="mt-5 space-y-4">
+          <p className="text-sm text-muted-foreground">
+            {can("crm", "edit")
+              ? "Drag a card into another column to move the lead to that stage."
+              : "A read-only view of where every lead stands."}
+          </p>
+          {loading ? <LoadingRows rows={3} /> : leads.length === 0 ? (
+            <EmptyState icon={KanbanSquare} title="No leads to show" description="Create a lead and it will appear on the board." />
+          ) : (
+            <PipelineBoard leads={leads} onOpen={setDetailId} onChanged={loadLeads} />
+          )}
+        </TabsContent>
+
         {/* FOLLOW-UPS */}
         <TabsContent value="followups" className="mt-5 space-y-5">
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -283,6 +333,43 @@ export default function CRM() {
       </Tabs>
 
       <LeadForm open={formOpen} onOpenChange={setFormOpen} lead={editing} onSaved={loadLeads} />
+      <ImportLeadsDialog open={importOpen} onOpenChange={setImportOpen} onImported={loadLeads} />
+
+      {/* Bulk action bar */}
+      {selected.length > 0 && tab === "leads" && (
+        <div className="fixed bottom-4 left-1/2 z-40 w-[calc(100%-2rem)] max-w-2xl -translate-x-1/2 animate-fade-up">
+          <div className="flex flex-col gap-3 rounded-xl border border-border bg-card p-3 shadow-lg sm:flex-row sm:items-center">
+            <p className="flex items-center gap-2 text-sm font-semibold">
+              <span className="num grid h-6 min-w-6 place-items-center rounded-full bg-primary px-1.5 text-xs text-primary-foreground">{selected.length}</span>
+              selected
+            </p>
+            <div className="flex flex-1 flex-wrap items-center gap-2">
+              <Select onValueChange={(v) => bulkApply({ status: v })} disabled={bulkBusy}>
+                <SelectTrigger className="h-8 w-[180px] text-xs" data-testid="bulk-status"><SelectValue placeholder="Change status" /></SelectTrigger>
+                <SelectContent>{STATUSES.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
+              </Select>
+              {isAdmin && (
+                <Select onValueChange={(v) => bulkApply({ assigned_to: v })} disabled={bulkBusy}>
+                  <SelectTrigger className="h-8 w-[180px] text-xs" data-testid="bulk-assign">
+                    <SelectValue placeholder="Reassign to" />
+                  </SelectTrigger>
+                  <SelectContent>{staff.map((s) => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}</SelectContent>
+                </Select>
+              )}
+              <Button size="sm" variant="outline" onClick={() => {
+                const rows = leads.filter((l) => selected.includes(l.id));
+                downloadCSV(rows.map((l) => ({
+                  "Lead ID": l.lead_no, Customer: l.customer_name, Company: l.company,
+                  Phone: l.phone, Email: l.email, Status: l.status, Owner: l.assigned_to_name,
+                })), "selected-leads.csv");
+                toast.success("Selected leads exported");
+              }}><Download className="h-3.5 w-3.5" /> Export</Button>
+            </div>
+            <Button size="iconSm" variant="ghost" onClick={() => setSelected([])}><X className="h-4 w-4" /></Button>
+          </div>
+        </div>
+      )}
+
       <LeadDetail
         leadId={detailId}
         open={!!detailId}

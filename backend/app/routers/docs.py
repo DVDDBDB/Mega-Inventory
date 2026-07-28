@@ -343,3 +343,82 @@ async def list_payments(user: dict = Depends(require("invoices", "view")), doc_i
     if user.get("role") != "admin":
         f["received_by_id"] = user["id"]
     return await db.payments.find(f, {"_id": 0}).sort("created_at", -1).to_list(300)
+
+
+# ---------------- Receivables & ageing ----------------
+@router.get("/receivables")
+async def receivables(user: dict = Depends(require("invoices", "view"))):
+    """Outstanding money, bucketed by how overdue it is."""
+    today = dt.date.today()
+    rows = []
+    async for inv in db.invoices.find(scope_filter(user, {"status": {"$nin": ["Paid", "Cancelled", "Draft"]}}), {"_id": 0}):
+        due = inv.get("total", 0) - (inv.get("paid_amount") or 0)
+        if due <= 0.5:
+            continue
+        try:
+            dd = dt.date.fromisoformat((inv.get("due_date") or inv.get("date"))[:10])
+        except Exception:
+            dd = today
+        overdue_days = (today - dd).days
+        bucket = ("Not due" if overdue_days <= 0 else "1-30 days" if overdue_days <= 30
+                  else "31-60 days" if overdue_days <= 60 else "61-90 days" if overdue_days <= 90
+                  else "90+ days")
+        rows.append({
+            "id": inv["id"], "number": inv["number"], "customer_name": inv.get("customer_name"),
+            "company": inv.get("company"), "email": inv.get("email"), "date": inv.get("date"),
+            "due_date": inv.get("due_date"), "total": inv.get("total"),
+            "paid_amount": inv.get("paid_amount") or 0, "outstanding": round(due, 2),
+            "status": inv.get("status"), "created_by_name": inv.get("created_by_name"),
+            "overdue_days": max(0, overdue_days), "bucket": bucket,
+        })
+    rows.sort(key=lambda r: -r["overdue_days"])
+    buckets = {}
+    for r in rows:
+        b = buckets.setdefault(r["bucket"], {"bucket": r["bucket"], "count": 0, "amount": 0})
+        b["count"] += 1
+        b["amount"] = round(b["amount"] + r["outstanding"], 2)
+    order = ["Not due", "1-30 days", "31-60 days", "61-90 days", "90+ days"]
+    return {
+        "rows": rows,
+        "buckets": [buckets[k] for k in order if k in buckets],
+        "total_outstanding": round(sum(r["outstanding"] for r in rows), 2),
+        "overdue_outstanding": round(sum(r["outstanding"] for r in rows if r["overdue_days"] > 0), 2),
+        "overdue_count": len([r for r in rows if r["overdue_days"] > 0]),
+    }
+
+
+@router.get("/invoices/{did}/reminder-preview")
+async def reminder_preview(did: str, user: dict = Depends(require("invoices", "email"))):
+    doc = await db.invoices.find_one(scope_filter(user, {"id": did}), {"_id": 0})
+    if not doc:
+        raise HTTPException(404, "Invoice not found or you do not have access to it.")
+    settings = await db.settings.find_one({"_id": "app"}) or {}
+    tpl = (settings.get("templates") or {}).get("payment_reminder", {})
+    company = (settings.get("company") or {}).get("name", "")
+    due = (doc.get("total", 0) or 0) - (doc.get("paid_amount") or 0)
+    ctx = {
+        "customer_name": doc.get("customer_name", ""), "company_name": company,
+        "staff_name": user.get("name"), "invoice_number": doc.get("number"),
+        "document_number": doc.get("number"), "document_date": doc.get("date"),
+        "due_date": doc.get("due_date") or "-",
+        "invoice_total": f"Rs. {doc.get('total', 0):,.2f}",
+        "total_amount": f"Rs. {due:,.2f}",
+        "payment_status": doc.get("status", ""),
+        "product_name": (doc.get("items") or [{}])[0].get("name", ""),
+    }
+    return {"to": [doc["email"]] if doc.get("email") else [], "cc": await default_cc("invoice"),
+            "subject": render(tpl.get("subject", ""), ctx), "body": render(tpl.get("body", ""), ctx)}
+
+
+@router.post("/invoices/{did}/reminder")
+async def send_reminder(did: str, body: EmailIn, user: dict = Depends(require("invoices", "email"))):
+    doc = await db.invoices.find_one(scope_filter(user, {"id": did}), {"_id": 0})
+    if not doc:
+        raise HTTPException(404, "Invoice not found or you do not have access to it.")
+    if not body.to:
+        raise HTTPException(400, "Please add at least one recipient.")
+    res = await send_email(body.to, body.subject, body.body, body.cc,
+                           kind="payment_reminder", meta={"doc_id": did, "number": doc.get("number")})
+    await db.invoices.update_one({"id": did}, {"$set": {"last_reminder_at": now_iso()}})
+    await log(user, "email", "invoices", f"Sent payment reminder for {doc.get('number')}", doc.get("number"))
+    return res

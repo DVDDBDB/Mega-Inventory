@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   Building2, CalendarPlus, Check, FileText, Loader2, Mail, MapPin, Pencil,
-  Phone, Repeat, User2, Clock3, History, Package, Send,
+  Phone, Repeat, User2, Clock3, History, Package, Send, MessageCircle,
 } from "lucide-react";
 import { toast } from "sonner";
 import { api, errMsg } from "@/lib/api";
@@ -159,6 +159,18 @@ export const LeadDetail = ({ leadId, open, onOpenChange, onChanged, onEdit }) =>
                 )}
                 {lead.phone && (
                   <Button size="sm" variant="outline" asChild><a href={`tel:${lead.phone}`}><Phone className="h-3.5 w-3.5" /> Call</a></Button>
+                )}
+                {lead.phone && (
+                  <Button size="sm" variant="outline" asChild>
+                    <a
+                      href={`https://wa.me/${lead.phone.replace(/\D/g, "")}?text=${encodeURIComponent(
+                        `Hello ${lead.customer_name}, this is ${user?.name} from Megatronix Vision regarding your enquiry${lead.product ? ` for ${lead.product}` : ""}. `
+                      )}`}
+                      target="_blank" rel="noopener noreferrer"
+                    >
+                      <MessageCircle className="h-3.5 w-3.5 text-success" /> WhatsApp
+                    </a>
+                  </Button>
                 )}
                 {lead.email && (
                   <Button size="sm" variant="outline" asChild><a href={`mailto:${lead.email}`}><Mail className="h-3.5 w-3.5" /> Email</a></Button>

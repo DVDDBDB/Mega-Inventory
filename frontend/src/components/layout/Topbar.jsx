@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Bell, Check, Menu, Search, Loader2 } from "lucide-react";
+import { Bell, Check, Command, Menu, Search, Loader2 } from "lucide-react";
 import { api } from "@/lib/api";
 import { relative } from "@/lib/format";
 import { useAuth } from "@/context/AuthContext";
@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
 
 const ROLE_LABEL = { admin: "Administrator", sales: "Sales Staff", telecaller: "Telecaller", staff: "Staff" };
 
-export const Topbar = ({ onMenu }) => {
+export const Topbar = ({ onMenu, onPalette }) => {
   const { user } = useAuth();
   const navigate = useNavigate();
   const [q, setQ] = useState("");
@@ -93,6 +93,12 @@ export const Topbar = ({ onMenu }) => {
       </Popover>
 
       <div className="ml-auto flex items-center gap-2">
+        <Button variant="outline" size="sm" onClick={onPalette} data-testid="palette-btn"
+          className="hidden h-9 gap-2 text-muted-foreground md:inline-flex">
+          <Command className="h-3.5 w-3.5" />
+          <span className="text-xs">Quick actions</span>
+          <kbd className="rounded border border-border bg-muted px-1.5 py-0.5 text-[10px] font-semibold">Ctrl K</kbd>
+        </Button>
         <Popover>
           <PopoverTrigger asChild>
             <Button variant="ghost" size="icon" className="relative" data-testid="notification-bell">

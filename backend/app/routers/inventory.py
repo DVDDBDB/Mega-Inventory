@@ -244,6 +244,32 @@ async def list_moves(user: dict = Depends(require("inventory", "view")),
     return await db.stock_moves.find(f, {"_id": 0}).sort("created_at", -1).to_list(300)
 
 
+@router.get("/inventory/reorder")
+async def reorder_suggestions(user: dict = Depends(require("inventory", "view"))):
+    """What to buy, how much, and from whom - ready to turn into a purchase order."""
+    out = []
+    suppliers = {s["name"]: s async for s in db.suppliers.find({}, {"_id": 0})}
+    async for it in db.inventory.find({}, {"_id": 0}):
+        min_stock = it.get("min_stock", 0) or 0
+        qty = it.get("qty", 0) or 0
+        if qty > min_stock:
+            continue
+        target = max(min_stock * 2, min_stock + 5, 5)
+        suggested = int(max(1, target - qty))
+        sup = suppliers.get(it.get("supplier") or "")
+        if not sup:
+            sup = next((s for s in suppliers.values() if it.get("category") in (s.get("categories") or [])), None)
+        out.append({
+            "product_id": it["product_id"], "product_name": it.get("product_name"), "sku": it.get("sku"),
+            "category": it.get("category"), "qty": qty, "min_stock": min_stock,
+            "suggested_qty": suggested, "purchase_cost": it.get("purchase_cost", 0),
+            "estimated_value": round(suggested * (it.get("purchase_cost") or 0), 2),
+            "supplier_id": (sup or {}).get("id", ""), "supplier_name": (sup or {}).get("name", ""),
+        })
+    out.sort(key=lambda r: r["qty"] - r["min_stock"])
+    return out
+
+
 @router.get("/inventory/barcode/{code}")
 async def find_by_barcode(code: str, user: dict = Depends(require("inventory", "view"))):
     inv = await db.inventory.find_one({"$or": [{"barcode": code}, {"sku": code}]}, {"_id": 0})
