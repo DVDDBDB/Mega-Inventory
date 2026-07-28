@@ -1,0 +1,287 @@
+import React, { useCallback, useEffect, useState } from "react";
+import {
+  ArrowDownToLine, ArrowUpFromLine, Boxes, Download, Loader2, PackageMinus,
+  ScanLine, Search,
+} from "lucide-react";
+import { toast } from "sonner";
+import { api, errMsg } from "@/lib/api";
+import { downloadCSV, fdatetime, money } from "@/lib/format";
+import { useAuth } from "@/context/AuthContext";
+import { PageHeader } from "@/components/common/PageHeader";
+import { DataTable } from "@/components/common/DataTable";
+import { EmptyState, LoadingRows } from "@/components/common/EmptyState";
+import { StatusBadge } from "@/components/common/StatusBadge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
+} from "@/components/ui/dialog";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Field } from "@/pages/crm/LeadForm";
+import { cn } from "@/lib/utils";
+
+const REASONS_IN = ["Purchase order received", "Supplier invoice entry", "Manual stock entry", "Customer return", "Stock correction"];
+const REASONS_OUT = ["Dispatched against invoice", "Sample / demo", "Damaged", "Manual stock entry", "Stock correction"];
+
+export default function Inventory() {
+  const { can } = useAuth();
+  const [rows, setRows] = useState([]);
+  const [moves, setMoves] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [q, setQ] = useState("");
+  const [category, setCategory] = useState("all");
+  const [lowOnly, setLowOnly] = useState(false);
+  const [categories, setCategories] = useState([]);
+  const [suppliers, setSuppliers] = useState([]);
+  const [moveOpen, setMoveOpen] = useState(false);
+  const [scanOpen, setScanOpen] = useState(false);
+  const [scanCode, setScanCode] = useState("");
+  const [form, setForm] = useState({ product_id: "", direction: "in", qty: 1, reason: "Manual stock entry", reference: "", supplier: "", invoice_file: "" });
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [inv, mv] = await Promise.all([
+        api.get("/inventory", { params: { q, category, low_only: lowOnly } }),
+        api.get("/inventory/moves"),
+      ]);
+      setRows(inv.data); setMoves(mv.data);
+    } catch (e) { toast.error(errMsg(e)); } finally { setLoading(false); }
+  }, [q, category, lowOnly]);
+
+  useEffect(() => { const t = setTimeout(load, 250); return () => clearTimeout(t); }, [load]);
+  useEffect(() => {
+    api.get("/categories").then((r) => setCategories(r.data)).catch(() => {});
+    api.get("/suppliers").then((r) => setSuppliers(r.data)).catch(() => {});
+  }, []);
+
+  const lowCount = rows.filter((r) => r.qty <= r.min_stock).length;
+
+  const openMove = (product_id, direction) => {
+    setForm({ product_id, direction, qty: 1, reason: direction === "in" ? REASONS_IN[0] : REASONS_OUT[0], reference: "", supplier: "", invoice_file: "" });
+    setMoveOpen(true);
+  };
+
+  const submitMove = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      await api.post("/inventory/move", { ...form, qty: Number(form.qty) });
+      toast.success(`Stock ${form.direction === "in" ? "added" : "issued"} successfully`);
+      setMoveOpen(false);
+      load();
+    } catch (err) { toast.error(errMsg(err)); } finally { setBusy(false); }
+  };
+
+  const scan = async (e) => {
+    e.preventDefault();
+    try {
+      const { data } = await api.get(`/inventory/barcode/${scanCode.trim()}`);
+      toast.success(`${data.product_name} . ${data.qty} in stock`);
+      setScanOpen(false);
+      setQ(data.sku);
+      setScanCode("");
+    } catch (err) { toast.error(errMsg(err, "No product found for that code.")); }
+  };
+
+  const columns = [
+    {
+      key: "product", label: "Product",
+      render: (r) => (
+        <div className="min-w-0">
+          <p className="truncate text-sm font-semibold">{r.product_name}</p>
+          <p className="num truncate text-xs text-muted-foreground">{r.sku} . {r.barcode}</p>
+        </div>
+      ),
+    },
+    { key: "category", label: "Category", render: (r) => <span className="text-sm text-muted-foreground">{r.category}</span>, hideMobile: true },
+    { key: "supplier", label: "Supplier", render: (r) => <span className="text-sm text-muted-foreground">{r.supplier || "\u2014"}</span>, hideMobile: true },
+    {
+      key: "qty", label: "Available", align: "right",
+      render: (r) => (
+        <div className="flex items-center justify-end gap-2">
+          <span className={cn("num text-sm font-bold", r.qty <= r.min_stock ? "text-destructive" : "text-foreground")}>{r.qty}</span>
+          {r.qty <= r.min_stock && <StatusBadge status="Low" tone="danger" dot={false} className="text-[10px]" />}
+        </div>
+      ),
+    },
+    { key: "min_stock", label: "Min level", align: "right", render: (r) => <span className="num text-sm text-muted-foreground">{r.min_stock}</span>, hideMobile: true },
+    { key: "selling_price", label: "Selling price", align: "right", render: (r) => <span className="num text-sm">{money(r.selling_price)}</span> },
+    {
+      key: "actions", label: "", align: "right",
+      render: (r) => can("inventory", "edit") ? (
+        <div className="flex justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
+          <Button size="iconSm" variant="outline" title="Stock in" onClick={() => openMove(r.product_id, "in")} data-testid={`stock-in-${r.sku}`}>
+            <ArrowDownToLine className="h-4 w-4 text-success" />
+          </Button>
+          <Button size="iconSm" variant="outline" title="Stock out" onClick={() => openMove(r.product_id, "out")}>
+            <ArrowUpFromLine className="h-4 w-4 text-destructive" />
+          </Button>
+        </div>
+      ) : null,
+    },
+  ];
+
+  const moveColumns = [
+    { key: "number", label: "Ref", render: (r) => <span className="num text-xs text-muted-foreground">{r.number}</span> },
+    { key: "product_name", label: "Product", render: (r) => <span className="text-sm font-medium">{r.product_name}</span> },
+    {
+      key: "direction", label: "Movement",
+      render: (r) => <StatusBadge status={r.direction === "in" ? "Stock In" : "Stock Out"} tone={r.direction === "in" ? "success" : "warning"} />,
+    },
+    { key: "qty", label: "Qty", align: "right", render: (r) => <span className="num text-sm font-semibold">{r.direction === "in" ? "+" : "-"}{r.qty}</span> },
+    { key: "stock", label: "Stock", align: "right", render: (r) => <span className="num text-xs text-muted-foreground">{r.prev_qty} &rarr; {r.new_qty}</span>, hideMobile: true },
+    { key: "reason", label: "Reason", render: (r) => <span className="text-sm text-muted-foreground">{r.reason}</span>, hideMobile: true },
+    { key: "staff", label: "By", align: "right", render: (r) => <span className="text-xs text-muted-foreground">{r.staff}<br />{fdatetime(r.created_at)}</span> },
+  ];
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        icon={Boxes}
+        title="Inventory"
+        subtitle="Live stock, movements and low stock alerts."
+        actions={
+          <>
+            <Button variant="outline" onClick={() => setScanOpen(true)} data-testid="scan-btn">
+              <ScanLine className="h-4 w-4" /> Scan barcode
+            </Button>
+            {rows.length > 0 && (
+              <Button variant="outline" onClick={() => {
+                downloadCSV(rows.map((r) => ({
+                  Product: r.product_name, SKU: r.sku, Category: r.category, Barcode: r.barcode,
+                  Available: r.qty, Reserved: r.reserved, "Min Level": r.min_stock,
+                  "Purchase Cost": r.purchase_cost, "Selling Price": r.selling_price, Supplier: r.supplier,
+                })), "inventory.csv");
+                toast.success("Inventory exported");
+              }}><Download className="h-4 w-4" /> Export</Button>
+            )}
+          </>
+        }
+      />
+
+      {lowCount > 0 && (
+        <button onClick={() => setLowOnly(!lowOnly)}
+          className={cn("flex w-full items-center gap-3 rounded-xl border px-4 py-3 text-left transition-colors",
+            lowOnly ? "border-destructive/40 bg-destructive-soft" : "border-destructive/25 bg-destructive-soft/60 hover:bg-destructive-soft")}>
+          <PackageMinus className="h-5 w-5 text-destructive" />
+          <span className="flex-1">
+            <span className="block text-sm font-semibold text-destructive">{lowCount} product{lowCount > 1 ? "s" : ""} at or below minimum stock</span>
+            <span className="block text-xs text-foreground/70">{lowOnly ? "Showing only low stock. Tap to show all." : "Tap to show only low stock items."}</span>
+          </span>
+        </button>
+      )}
+
+      <Tabs defaultValue="stock">
+        <TabsList>
+          <TabsTrigger value="stock" data-testid="tab-stock">Stock</TabsTrigger>
+          <TabsTrigger value="moves" data-testid="tab-moves">Movement history</TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="stock" className="mt-5 space-y-4">
+          <div className="flex flex-col gap-3 sm:flex-row">
+            <div className="relative flex-1">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <Input value={q} onChange={(e) => setQ(e.target.value)} className="pl-9" data-testid="inv-search"
+                placeholder="Search by product, SKU or barcode" />
+            </div>
+            <Select value={category} onValueChange={setCategory}>
+              <SelectTrigger className="sm:w-56"><SelectValue placeholder="All categories" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All categories</SelectItem>
+                {categories.map((c) => <SelectItem key={c.id} value={c.name}>{c.name}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+          {loading ? <LoadingRows /> : (
+            <DataTable columns={columns} rows={rows}
+              empty={<EmptyState icon={Boxes} title="No stock records" description="Add products from Admin Settings and they will appear here." />} />
+          )}
+        </TabsContent>
+
+        <TabsContent value="moves" className="mt-5">
+          {loading ? <LoadingRows /> : (
+            <DataTable columns={moveColumns} rows={moves}
+              empty={<EmptyState icon={ArrowDownToLine} title="No stock movements yet"
+                description="Every stock in and stock out will be recorded here with the staff member and reason." />} />
+          )}
+        </TabsContent>
+      </Tabs>
+
+      {/* Stock move dialog */}
+      <Dialog open={moveOpen} onOpenChange={setMoveOpen}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="font-display text-xl">{form.direction === "in" ? "Add stock" : "Issue stock"}</DialogTitle>
+            <DialogDescription>Every movement is logged with your name, the reason and the previous stock level.</DialogDescription>
+          </DialogHeader>
+          <form onSubmit={submitMove} className="space-y-4">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Quantity" required>
+                <Input type="number" min="1" required value={form.qty} data-testid="move-qty"
+                  onChange={(e) => setForm({ ...form, qty: e.target.value })} />
+              </Field>
+              <Field label="Reason">
+                <Select value={form.reason} onValueChange={(v) => setForm({ ...form, reason: v })}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {(form.direction === "in" ? REASONS_IN : REASONS_OUT).map((r) => <SelectItem key={r} value={r}>{r}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </Field>
+              {form.direction === "in" && (
+                <Field label="Supplier">
+                  <Select value={form.supplier} onValueChange={(v) => setForm({ ...form, supplier: v })}>
+                    <SelectTrigger><SelectValue placeholder="Select supplier" /></SelectTrigger>
+                    <SelectContent>{suppliers.map((s) => <SelectItem key={s.id} value={s.name}>{s.name}</SelectItem>)}</SelectContent>
+                  </Select>
+                </Field>
+              )}
+              <Field label="Reference (PO / Invoice no.)">
+                <Input value={form.reference} onChange={(e) => setForm({ ...form, reference: e.target.value })} />
+              </Field>
+            </div>
+            {form.direction === "in" && (
+              <Field label="Supplier invoice" hint="Attach the supplier invoice file name or reference.">
+                <Textarea rows={2} value={form.invoice_file} onChange={(e) => setForm({ ...form, invoice_file: e.target.value })} />
+              </Field>
+            )}
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setMoveOpen(false)}>Cancel</Button>
+              <Button type="submit" variant={form.direction === "in" ? "success" : "default"} disabled={busy} data-testid="move-save">
+                {busy && <Loader2 className="h-4 w-4 animate-spin" />}
+                {form.direction === "in" ? "Add to stock" : "Issue stock"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Barcode scan dialog */}
+      <Dialog open={scanOpen} onOpenChange={setScanOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="font-display text-xl">Scan or enter barcode</DialogTitle>
+            <DialogDescription>
+              Use a USB / bluetooth scanner, or type the barcode or SKU and press enter.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={scan} className="space-y-4">
+            <div className="grid place-items-center rounded-xl border border-dashed border-primary/30 bg-primary-soft/40 py-8">
+              <ScanLine className="h-10 w-10 animate-pulse text-primary" />
+              <p className="mt-2 text-xs text-muted-foreground">Waiting for scan input</p>
+            </div>
+            <Input autoFocus value={scanCode} onChange={(e) => setScanCode(e.target.value)}
+              placeholder="8901234567890" className="num h-11 text-center tracking-widest" data-testid="scan-input" />
+            <DialogFooter>
+              <Button type="submit" className="w-full">Find product</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}

@@ -1,0 +1,216 @@
+@import url('https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    /* Warm neutral canvas -- soft cream, never pure white */
+    --background: 36 38% 97%;
+    --foreground: 24 14% 13%;
+
+    --card: 0 0% 100%;
+    --card-foreground: 24 14% 13%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 24 14% 13%;
+
+    /* Burnt amber -- passes 4.5:1 against white text */
+    --primary: 24 88% 42%;
+    --primary-foreground: 36 100% 98%;
+    --primary-soft: 30 92% 94%;
+    --primary-glow: 32 94% 56%;
+
+    --secondary: 32 26% 93%;
+    --secondary-foreground: 24 16% 22%;
+
+    --muted: 34 24% 94%;
+    --muted-foreground: 26 8% 42%;
+
+    --accent: 30 30% 92%;
+    --accent-foreground: 24 16% 20%;
+
+    /* Semantic states */
+    --success: 155 52% 30%;
+    --success-foreground: 150 40% 97%;
+    --success-soft: 152 45% 92%;
+    --warning: 38 92% 40%;
+    --warning-foreground: 40 100% 97%;
+    --warning-soft: 42 92% 92%;
+    --destructive: 4 70% 44%;
+    --destructive-foreground: 0 0% 100%;
+    --destructive-soft: 6 80% 95%;
+    --info: 194 62% 32%;
+    --info-foreground: 190 60% 97%;
+    --info-soft: 192 55% 93%;
+
+    --border: 32 20% 88%;
+    --input: 32 20% 86%;
+    --ring: 24 88% 42%;
+
+    /* Graphite navigation rail */
+    --sidebar: 26 14% 12%;
+    --sidebar-foreground: 34 18% 86%;
+    --sidebar-muted: 30 8% 58%;
+    --sidebar-hover: 26 12% 18%;
+    --sidebar-active: 24 88% 46%;
+    --sidebar-border: 26 10% 22%;
+
+    --chart-1: 24 88% 46%;
+    --chart-2: 194 62% 36%;
+    --chart-3: 155 45% 34%;
+    --chart-4: 38 90% 50%;
+    --chart-5: 265 30% 48%;
+
+    --gradient-warm: linear-gradient(135deg, hsl(24 88% 40%), hsl(34 90% 50%));
+    --gradient-rail: linear-gradient(180deg, hsl(26 14% 12%), hsl(24 16% 9%));
+    --gradient-panel: linear-gradient(160deg, hsl(36 40% 98%), hsl(32 32% 94%));
+
+    --shadow-xs: 0 1px 2px hsl(24 20% 20% / 0.06);
+    --shadow-sm: 0 1px 3px hsl(24 20% 20% / 0.08), 0 1px 2px hsl(24 20% 20% / 0.04);
+    --shadow-md: 0 4px 14px -4px hsl(24 24% 20% / 0.12);
+    --shadow-lg: 0 18px 40px -18px hsl(24 30% 18% / 0.28);
+    --shadow-glow: 0 8px 28px -10px hsl(24 88% 45% / 0.45);
+
+    --transition-smooth: 0.24s cubic-bezier(0.4, 0, 0.2, 1);
+    --radius: 0.55rem;
+  }
+
+  .dark {
+    --background: 24 12% 8%;
+    --foreground: 36 22% 94%;
+
+    --card: 24 11% 12%;
+    --card-foreground: 36 22% 94%;
+    --popover: 24 11% 12%;
+    --popover-foreground: 36 22% 94%;
+
+    --primary: 30 92% 54%;
+    --primary-foreground: 24 30% 10%;
+    --primary-soft: 26 40% 20%;
+    --primary-glow: 36 94% 62%;
+
+    --secondary: 26 8% 18%;
+    --secondary-foreground: 36 20% 92%;
+
+    --muted: 26 8% 17%;
+    --muted-foreground: 32 10% 65%;
+
+    --accent: 26 10% 20%;
+    --accent-foreground: 36 20% 92%;
+
+    --success: 152 48% 46%;
+    --success-foreground: 150 40% 8%;
+    --success-soft: 154 30% 18%;
+    --warning: 40 92% 56%;
+    --warning-foreground: 40 60% 10%;
+    --warning-soft: 40 40% 20%;
+    --destructive: 4 72% 56%;
+    --destructive-foreground: 0 0% 100%;
+    --destructive-soft: 4 40% 20%;
+    --info: 192 62% 52%;
+    --info-foreground: 195 60% 8%;
+    --info-soft: 194 35% 20%;
+
+    --border: 26 8% 22%;
+    --input: 26 8% 24%;
+    --ring: 30 92% 54%;
+
+    --sidebar: 24 12% 10%;
+    --sidebar-foreground: 34 16% 84%;
+    --sidebar-muted: 30 8% 56%;
+    --sidebar-hover: 26 10% 16%;
+    --sidebar-active: 30 92% 52%;
+    --sidebar-border: 26 8% 20%;
+
+    --chart-1: 30 92% 56%;
+    --chart-2: 192 62% 52%;
+    --chart-3: 152 48% 48%;
+    --chart-4: 42 90% 58%;
+    --chart-5: 268 45% 65%;
+
+    --gradient-panel: linear-gradient(160deg, hsl(24 12% 11%), hsl(24 12% 8%));
+    --shadow-lg: 0 18px 40px -18px hsl(0 0% 0% / 0.6);
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  html {
+    -webkit-tap-highlight-color: transparent;
+  }
+  body {
+    @apply bg-background text-foreground;
+    font-family: 'Manrope', ui-sans-serif, system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    font-feature-settings: 'cv02', 'cv03', 'cv11';
+  }
+  h1, h2, h3, .font-display {
+    font-family: 'Space Grotesk', 'Manrope', sans-serif;
+    letter-spacing: -0.015em;
+  }
+  ::selection {
+    background: hsl(var(--primary) / 0.2);
+    color: hsl(var(--foreground));
+  }
+  input, textarea, select, button {
+    transition: border-color var(--transition-smooth), background-color var(--transition-smooth),
+      color var(--transition-smooth), box-shadow var(--transition-smooth);
+  }
+}
+
+@layer components {
+  .surface-card {
+    @apply bg-card border border-border rounded-lg;
+    box-shadow: var(--shadow-sm);
+  }
+  .grain {
+    position: relative;
+  }
+  .grain::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0.035;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+  .num {
+    font-family: 'Space Grotesk', monospace;
+    font-variant-numeric: tabular-nums;
+  }
+  .scroll-slim::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  .scroll-slim::-webkit-scrollbar-thumb {
+    background: hsl(var(--border));
+    border-radius: 8px;
+  }
+  .scroll-slim::-webkit-scrollbar-track {
+    background: transparent;
+  }
+}
+
+@keyframes fade-up {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes shimmer {
+  100% { transform: translateX(100%); }
+}
+.animate-fade-up { animation: fade-up 0.45s cubic-bezier(0.22, 1, 0.36, 1) both; }
+
+@media print {
+  body * { visibility: hidden !important; }
+  #print-area, #print-area * { visibility: visible !important; }
+  #print-area {
+    position: absolute !important;
+    left: 0; top: 0; width: 100%;
+    padding: 0 !important;
+  }
+  @page { margin: 14mm; }
+}

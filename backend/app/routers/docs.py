@@ -1,0 +1,345 @@
+import datetime as dt
+from typing import List, Optional
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
+
+from ..db import db, next_number
+from ..emailer import default_cc, render, send_email
+from ..security import get_current_user, new_id, now_iso, require, scope_filter
+from ..utils import admin_ids, clean, diff, log, notify
+
+router = APIRouter(tags=["documents"])
+
+COLL = {"quotations": "quotations", "proformas": "proformas",
+        "invoices": "invoices", "purchase-orders": "purchase_orders"}
+NUM = {"quotations": "quotation", "proformas": "proforma",
+       "invoices": "invoice", "purchase-orders": "purchase_order"}
+MODULE = {"quotations": "quotations", "proformas": "proformas",
+          "invoices": "invoices", "purchase-orders": "purchase_orders"}
+TERMS_KEY = {"quotations": "quotation", "proformas": "proforma",
+             "invoices": "invoice", "purchase-orders": "purchase_order"}
+
+STATUSES = {
+    "quotations": ["Draft", "Sent", "Accepted", "Rejected", "Expired", "Converted to Proforma Invoice"],
+    "proformas": ["Draft", "Sent", "Payment Pending", "Partially Paid", "Paid", "Converted to Invoice", "Cancelled"],
+    "invoices": ["Draft", "Sent", "Unpaid", "Partially Paid", "Paid", "Overdue", "Cancelled"],
+    "purchase-orders": ["Draft", "Sent", "Approved", "Partially Received", "Fully Received", "Cancelled"],
+}
+
+
+class Item(BaseModel):
+    product_id: Optional[str] = ""
+    name: str
+    description: Optional[str] = ""
+    qty: float = 1
+    price: float = 0
+    tax_rate: float = 18
+
+
+class DocIn(BaseModel):
+    lead_id: Optional[str] = ""
+    customer_name: Optional[str] = ""
+    company: Optional[str] = ""
+    email: Optional[str] = ""
+    phone: Optional[str] = ""
+    address: Optional[str] = ""
+    gstin: Optional[str] = ""
+    date: Optional[str] = ""
+    valid_until: Optional[str] = ""
+    due_date: Optional[str] = ""
+    items: List[Item] = []
+    discount: float = 0
+    terms: Optional[str] = ""
+    notes: Optional[str] = ""
+    status: Optional[str] = "Draft"
+    # purchase order specific
+    supplier_id: Optional[str] = ""
+    supplier_name: Optional[str] = ""
+    purpose: Optional[str] = "Stock Replenishment"
+    payment_terms: Optional[str] = ""
+    expected_delivery: Optional[str] = ""
+
+
+def compute(items, discount=0):
+    sub = sum(i["qty"] * i["price"] for i in items)
+    tax = sum(i["qty"] * i["price"] * (i.get("tax_rate", 0) / 100) for i in items)
+    total = max(0, sub + tax - (discount or 0))
+    return round(sub, 2), round(tax, 2), round(total, 2)
+
+
+def check_kind(kind: str):
+    if kind not in COLL:
+        raise HTTPException(404, "Unknown document type.")
+
+
+@router.get("/documents/{kind}")
+async def list_docs(kind: str, user: dict = Depends(get_current_user),
+                    q: Optional[str] = None, status: Optional[str] = None,
+                    created_by: Optional[str] = None, date_from: Optional[str] = None,
+                    date_to: Optional[str] = None, page: int = 1, limit: int = 50):
+    check_kind(kind)
+    await require(MODULE[kind], "view")(user)
+    f = {}
+    if status and status != "all":
+        f["status"] = status
+    if created_by and created_by != "all":
+        f["created_by"] = created_by
+    if date_from or date_to:
+        rng = {}
+        if date_from:
+            rng["$gte"] = date_from
+        if date_to:
+            rng["$lte"] = date_to
+        f["date"] = rng
+    if q:
+        f["$or"] = [{k: {"$regex": q, "$options": "i"}} for k in
+                    ("number", "customer_name", "company", "supplier_name", "email")]
+    query = scope_filter(user, f)
+    total = await db[COLL[kind]].count_documents(query)
+    items = await db[COLL[kind]].find(query, {"_id": 0}).sort("created_at", -1) \
+        .skip((page - 1) * limit).limit(limit).to_list(limit)
+    return {"items": items, "total": total, "statuses": STATUSES[kind]}
+
+
+@router.get("/documents/{kind}/{did}")
+async def get_doc(kind: str, did: str, user: dict = Depends(get_current_user)):
+    check_kind(kind)
+    await require(MODULE[kind], "view")(user)
+    doc = await db[COLL[kind]].find_one(scope_filter(user, {"id": did}), {"_id": 0})
+    if not doc:
+        raise HTTPException(404, "Document not found or you do not have access to it.")
+    payments = await db.payments.find({"doc_id": did}, {"_id": 0}).sort("created_at", -1).to_list(100)
+    settings = await db.settings.find_one({"_id": "app"}, {"_id": 0}) or {}
+    return {"doc": doc, "payments": payments,
+            "company": settings.get("company"), "bank": settings.get("bank")}
+
+
+@router.post("/documents/{kind}")
+async def create_doc(kind: str, body: DocIn, user: dict = Depends(get_current_user)):
+    check_kind(kind)
+    await require(MODULE[kind], "add")(user)
+    settings = await db.settings.find_one({"_id": "app"}) or {}
+    items = [i.model_dump() for i in body.items]
+    sub, tax, total = compute(items, body.discount)
+    number = await next_number(NUM[kind])
+    doc = body.model_dump()
+    doc["items"] = items
+    doc.update({
+        "id": new_id(), "number": number, "kind": kind,
+        "date": body.date or dt.date.today().isoformat(),
+        "subtotal": sub, "tax_total": tax, "total": total,
+        "terms": body.terms or (settings.get("terms") or {}).get(TERMS_KEY[kind], ""),
+        "created_by": user["id"], "created_by_name": user["name"],
+        "assigned_to": user["id"], "created_at": now_iso(), "updated_at": now_iso(),
+        "paid_amount": 0, "attachments": [],
+    })
+    await db[COLL[kind]].insert_one(dict(doc))
+    await log(user, "create", MODULE[kind], f"Created {kind[:-1]} {number}", number)
+    if body.lead_id:
+        lead_status = {"quotations": "Quotation Created", "proformas": "Proforma Invoice Created",
+                       "invoices": "Invoice Created"}.get(kind)
+        upd = {"updated_at": now_iso()}
+        if lead_status:
+            upd["status"] = lead_status
+        if kind == "invoices":
+            lead = await db.leads.find_one({"id": body.lead_id}, {"_id": 0})
+            if lead and not lead.get("is_customer"):
+                upd["is_customer"] = True
+                upd["customer_no"] = await next_number("customer")
+                upd["customer_since"] = now_iso()
+                await log(user, "convert", "customers",
+                          f"{lead.get('customer_name')} moved to Customers", lead.get("lead_no"))
+        await db.leads.update_one({"id": body.lead_id}, {"$set": upd})
+    return clean(doc)
+
+
+@router.patch("/documents/{kind}/{did}")
+async def update_doc(kind: str, did: str, body: DocIn, user: dict = Depends(get_current_user)):
+    check_kind(kind)
+    await require(MODULE[kind], "edit")(user)
+    old = await db[COLL[kind]].find_one(scope_filter(user, {"id": did}), {"_id": 0})
+    if not old:
+        raise HTTPException(404, "Document not found or you do not have access to it.")
+    items = [i.model_dump() for i in body.items]
+    sub, tax, total = compute(items, body.discount)
+    upd = body.model_dump()
+    upd["items"] = items
+    upd.update({"subtotal": sub, "tax_total": tax, "total": total, "updated_at": now_iso()})
+    await db[COLL[kind]].update_one({"id": did}, {"$set": upd})
+    await log(user, "update", MODULE[kind], f"Updated {old.get('number')}", old.get("number"), diff(old, upd))
+    return await db[COLL[kind]].find_one({"id": did}, {"_id": 0})
+
+
+class StatusIn(BaseModel):
+    status: str
+
+
+@router.post("/documents/{kind}/{did}/status")
+async def set_status(kind: str, did: str, body: StatusIn, user: dict = Depends(get_current_user)):
+    check_kind(kind)
+    action = "approve" if body.status in ("Approved", "Accepted") else "edit"
+    await require(MODULE[kind], action)(user)
+    old = await db[COLL[kind]].find_one(scope_filter(user, {"id": did}), {"_id": 0})
+    if not old:
+        raise HTTPException(404, "Document not found or you do not have access to it.")
+    await db[COLL[kind]].update_one({"id": did}, {"$set": {"status": body.status, "updated_at": now_iso()}})
+    await log(user, "update", MODULE[kind], f"Status changed to {body.status}", old.get("number"),
+              [{"field": "status", "from": old.get("status"), "to": body.status}])
+    if body.status == "Accepted":
+        await notify(await admin_ids(), "Quotation accepted",
+                     f"{old.get('number')} for {old.get('customer_name')} was marked accepted.", "success")
+    if kind == "purchase-orders" and body.status == "Approved":
+        await notify([old.get("created_by")] + await admin_ids(), "Purchase order approved",
+                     f"{old.get('number')} has been approved.", "success")
+    return await db[COLL[kind]].find_one({"id": did}, {"_id": 0})
+
+
+@router.delete("/documents/{kind}/{did}")
+async def delete_doc(kind: str, did: str, user: dict = Depends(get_current_user)):
+    check_kind(kind)
+    await require(MODULE[kind], "delete")(user)
+    old = await db[COLL[kind]].find_one(scope_filter(user, {"id": did}), {"_id": 0})
+    if not old:
+        raise HTTPException(404, "Document not found or you do not have access to it.")
+    await db[COLL[kind]].delete_one({"id": did})
+    await log(user, "delete", MODULE[kind], f"Deleted {old.get('number')}", old.get("number"))
+    return {"ok": True}
+
+
+# ---------------- Conversion ----------------
+@router.post("/documents/{kind}/{did}/convert")
+async def convert(kind: str, did: str, user: dict = Depends(get_current_user)):
+    check_kind(kind)
+    target = {"quotations": "proformas", "proformas": "invoices"}.get(kind)
+    if not target:
+        raise HTTPException(400, "This document cannot be converted further.")
+    await require(MODULE[target], "add")(user)
+    src = await db[COLL[kind]].find_one(scope_filter(user, {"id": did}), {"_id": 0})
+    if not src:
+        raise HTTPException(404, "Document not found or you do not have access to it.")
+    settings = await db.settings.find_one({"_id": "app"}) or {}
+    number = await next_number(NUM[target])
+    new_doc = {k: v for k, v in src.items() if k not in ("id", "number", "status", "created_at", "kind")}
+    new_doc.update({
+        "id": new_id(), "number": number, "kind": target, "status": "Draft",
+        "date": dt.date.today().isoformat(),
+        "due_date": (dt.date.today() + dt.timedelta(days=15)).isoformat(),
+        "terms": (settings.get("terms") or {}).get(TERMS_KEY[target], ""),
+        "source_doc": src.get("number"), "paid_amount": 0,
+        "created_by": user["id"], "created_by_name": user["name"],
+        "created_at": now_iso(), "updated_at": now_iso(),
+    })
+    await db[COLL[target]].insert_one(dict(new_doc))
+    await db[COLL[kind]].update_one({"id": did}, {"$set": {
+        "status": "Converted to Proforma Invoice" if kind == "quotations" else "Converted to Invoice"}})
+    await log(user, "convert", MODULE[target], f"Converted {src.get('number')} to {number}", number)
+    if new_doc.get("lead_id"):
+        upd = {"status": "Proforma Invoice Created" if target == "proformas" else "Invoice Created",
+               "updated_at": now_iso()}
+        if target == "invoices":
+            lead = await db.leads.find_one({"id": new_doc["lead_id"]}, {"_id": 0})
+            if lead and not lead.get("is_customer"):
+                upd.update({"is_customer": True, "customer_no": await next_number("customer"),
+                            "customer_since": now_iso()})
+        await db.leads.update_one({"id": new_doc["lead_id"]}, {"$set": upd})
+    return clean(new_doc)
+
+
+# ---------------- Email ----------------
+class EmailIn(BaseModel):
+    to: List[str]
+    cc: Optional[List[str]] = []
+    subject: str
+    body: str
+
+
+@router.get("/documents/{kind}/{did}/email-preview")
+async def email_preview(kind: str, did: str, user: dict = Depends(get_current_user)):
+    check_kind(kind)
+    await require(MODULE[kind], "email")(user)
+    doc = await db[COLL[kind]].find_one(scope_filter(user, {"id": did}), {"_id": 0})
+    if not doc:
+        raise HTTPException(404, "Document not found or you do not have access to it.")
+    settings = await db.settings.find_one({"_id": "app"}) or {}
+    tkey = TERMS_KEY[kind]
+    tpl = (settings.get("templates") or {}).get(tkey, {})
+    company = (settings.get("company") or {}).get("name", "")
+    ctx = {
+        "customer_name": doc.get("customer_name") or doc.get("supplier_name") or "",
+        "company_name": company, "staff_name": user.get("name"),
+        "quotation_number": doc.get("number"), "pi_number": doc.get("number"),
+        "invoice_number": doc.get("number"), "po_number": doc.get("number"),
+        "document_number": doc.get("number"), "document_date": doc.get("date"),
+        "due_date": doc.get("due_date") or doc.get("valid_until") or "-",
+        "total_amount": f"Rs. {doc.get('total', 0):,.2f}",
+        "invoice_total": f"Rs. {doc.get('total', 0):,.2f}",
+        "payment_status": doc.get("status", ""),
+        "product_name": (doc.get("items") or [{}])[0].get("name", ""),
+    }
+    to = [doc.get("email")] if doc.get("email") else []
+    if kind == "purchase-orders" and doc.get("supplier_id"):
+        sup = await db.suppliers.find_one({"id": doc["supplier_id"]}, {"_id": 0})
+        if sup:
+            to = [sup.get("email")]
+    return {"to": [t for t in to if t], "cc": await default_cc(tkey),
+            "subject": render(tpl.get("subject", ""), ctx), "body": render(tpl.get("body", ""), ctx)}
+
+
+@router.post("/documents/{kind}/{did}/email")
+async def email_doc(kind: str, did: str, body: EmailIn, user: dict = Depends(get_current_user)):
+    check_kind(kind)
+    await require(MODULE[kind], "email")(user)
+    doc = await db[COLL[kind]].find_one(scope_filter(user, {"id": did}), {"_id": 0})
+    if not doc:
+        raise HTTPException(404, "Document not found or you do not have access to it.")
+    if not body.to:
+        raise HTTPException(400, "Please add at least one recipient.")
+    res = await send_email(body.to, body.subject, body.body, body.cc,
+                           kind=TERMS_KEY[kind], meta={"doc_id": did, "number": doc.get("number")})
+    if doc.get("status") == "Draft":
+        await db[COLL[kind]].update_one({"id": did}, {"$set": {"status": "Sent"}})
+    await log(user, "email", MODULE[kind], f"Emailed {doc.get('number')} to {', '.join(body.to)}", doc.get("number"))
+    return res
+
+
+# ---------------- Payments ----------------
+class PaymentIn(BaseModel):
+    doc_id: str
+    amount: float
+    date: str
+    mode: str = "NEFT"
+    reference: Optional[str] = ""
+    bank: Optional[str] = ""
+    remarks: Optional[str] = ""
+
+
+@router.post("/payments")
+async def add_payment(body: PaymentIn, user: dict = Depends(require("invoices", "edit"))):
+    inv = await db.invoices.find_one(scope_filter(user, {"id": body.doc_id}), {"_id": 0})
+    coll = "invoices"
+    if not inv:
+        inv = await db.proformas.find_one(scope_filter(user, {"id": body.doc_id}), {"_id": 0})
+        coll = "proformas"
+    if not inv:
+        raise HTTPException(404, "Document not found or you do not have access to it.")
+    pay_no = await next_number("payment")
+    doc = body.model_dump()
+    doc.update({"id": new_id(), "number": pay_no, "doc_number": inv.get("number"),
+                "received_by": user["name"], "received_by_id": user["id"], "created_at": now_iso()})
+    await db.payments.insert_one(dict(doc))
+    paid = (inv.get("paid_amount") or 0) + body.amount
+    status = "Paid" if paid >= inv.get("total", 0) - 0.5 else "Partially Paid"
+    await db[coll].update_one({"id": body.doc_id}, {"$set": {"paid_amount": round(paid, 2), "status": status}})
+    await log(user, "create", "invoices", f"Recorded payment of Rs. {body.amount:,.2f}", inv.get("number"))
+    await notify(await admin_ids(), "Payment received",
+                 f"Rs. {body.amount:,.2f} received against {inv.get('number')}.", "success")
+    return clean(doc)
+
+
+@router.get("/payments")
+async def list_payments(user: dict = Depends(require("invoices", "view")), doc_id: Optional[str] = None):
+    f = {"doc_id": doc_id} if doc_id else {}
+    if user.get("role") != "admin":
+        f["received_by_id"] = user["id"]
+    return await db.payments.find(f, {"_id": 0}).sort("created_at", -1).to_list(300)
