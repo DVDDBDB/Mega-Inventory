@@ -14,6 +14,14 @@ LEAD_STATUSES = ["New Inquiry", "Contacted", "Follow-up Required", "Interested",
                  "Negotiation", "Proforma Invoice Created", "Invoice Created", "Converted", "Lost", "On Hold"]
 
 
+def phone_regex(phone: str, tail: int = 8):
+    """Match a phone number regardless of spaces, dashes or country code."""
+    digits = "".join(c for c in (phone or "") if c.isdigit())[-tail:]
+    if len(digits) < 6:
+        return None
+    return "[^0-9]*".join(digits)
+
+
 def lead_scope(user: dict, extra=None) -> dict:
     f = dict(extra or {})
     if user.get("role") == "admin":
@@ -120,11 +128,10 @@ async def stale_leads(days: int = 7, user: dict = Depends(require("crm", "view")
 async def find_duplicates(phone: str = "", email: str = "", user: dict = Depends(require("crm", "view"))):
     """Warn before a second person enters the same enquiry."""
     ors = []
-    if phone and len(phone) >= 6:
-        digits = "".join(c for c in phone if c.isdigit())[-8:]
-        if digits:
-            ors.append({"phone": {"$regex": digits}})
-            ors.append({"alt_phone": {"$regex": digits}})
+    rx = phone_regex(phone)
+    if rx:
+        ors.append({"phone": {"$regex": rx}})
+        ors.append({"alt_phone": {"$regex": rx}})
     if email:
         ors.append({"email": {"$regex": f"^{email}$", "$options": "i"}})
     if not ors:
@@ -208,8 +215,9 @@ async def import_leads(body: ImportIn, user: dict = Depends(require("crm", "add"
             skipped += 1
             continue
         if body.skip_duplicates and row.phone:
-            digits = "".join(c for c in row.phone if c.isdigit())[-8:]
-            if digits and await db.leads.count_documents({"phone": {"$regex": digits}}):
+            rx = phone_regex(row.phone)
+            if rx and await db.leads.count_documents(
+                    {"$or": [{"phone": {"$regex": rx}}, {"alt_phone": {"$regex": rx}}]}):
                 skipped += 1
                 continue
         lead_no = await next_number("lead")

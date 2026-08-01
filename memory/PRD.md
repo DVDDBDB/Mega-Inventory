@@ -21,6 +21,29 @@ Real backend: FastAPI + MongoDB + JWT + bcrypt. Frontend: React, Tailwind, shadc
 10. Analytics (admin only): funnel, conversion rates, monthly trends, source & product performance, employee performance table, date/employee/source filters.
 11. Notifications, global search, CSV export, responsive mobile layout.
 
+## Team productivity additions (v2)
+12. **Command palette (Ctrl/Cmd + K)** — search any record and jump to any page or quick action
+    (new lead / quotation / invoice / PO, today's & overdue follow-ups) without touching the mouse.
+13. **Pipeline Kanban board** — third tab in CRM. Drag a lead card into another column to change its
+    stage; columns show lead count and total value. Read-only for roles without edit rights.
+14. **Bulk actions on leads** — multi-select rows, then bulk change status, bulk reassign (admin only)
+    or export just the selection. Assignment history and audit log are written for every lead touched.
+15. **CSV lead import** — upload or paste a CSV (IndiaMART / exhibition lists), preview the parsed rows,
+    optionally assign all of them to one salesperson, and skip rows whose phone number already exists.
+16. **Duplicate enquiry detection** — while typing a phone or email in the New Lead form, the app warns
+    if the same enquiry already exists and shows who is handling it. Phone matching ignores spaces,
+    dashes and country code.
+17. **WhatsApp quick message** — one tap from a lead opens WhatsApp with a pre-written opening line
+    containing the customer name, staff name and interested product.
+18. **Receivables page** — outstanding money bucketed by ageing (not due / 1-30 / 31-60 / 61-90 / 90+),
+    total and overdue summary cards, and a one-click payment reminder that uses the saved
+    payment-reminder template with the correct CC list.
+19. **Reorder suggestions** — Inventory → Reorder lists every product at or below its minimum level with
+    a suggested order quantity, preferred supplier and estimated cost. Tick items and the app starts a
+    purchase order with supplier, products, cost and tax already filled in.
+20. **"Going quiet" widget** on the dashboard — leads with no scheduled follow-up and no activity for a
+    week, with an idle-day counter, so nothing dies silently.
+
 ## Known limitation
 - SMTP credentials are not configured yet, so every outgoing email is stored in
   **Admin Settings -> Email outbox** instead of being delivered. Adding host/user/password in
