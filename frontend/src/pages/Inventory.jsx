@@ -4,6 +4,8 @@ import {
   ScanLine, Search, ShoppingCart, Sparkles,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
+import { ReceiveGoodsDialog } from "./inventory/ReceiveGoodsDialog";
+import { Camera, CameraOff, PackageCheck } from "lucide-react";
 import { toast } from "sonner";
 import { api, errMsg } from "@/lib/api";
 import { downloadCSV, fdatetime, money } from "@/lib/format";
@@ -31,6 +33,61 @@ export default function Inventory() {
   const { can } = useAuth();
   const navigate = useNavigate();
   const [reorder, setReorder] = useState([]);
+  const [receiveOpen, setReceiveOpen] = useState(false);
+  const [camOn, setCamOn] = useState(false);
+  const videoRef = React.useRef(null);
+  const streamRef = React.useRef(null);
+
+  const stopCam = React.useCallback(() => {
+    streamRef.current?.getTracks?.().forEach((t) => t.stop());
+    streamRef.current = null;
+    setCamOn(false);
+  }, []);
+
+  const startCam = async () => {
+    if (!navigator.mediaDevices?.getUserMedia) {
+      return toast.error("This device or browser does not allow camera access.");
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: "environment" } },
+      });
+      streamRef.current = stream;
+      setCamOn(true);
+      setTimeout(() => { if (videoRef.current) { videoRef.current.srcObject = stream; videoRef.current.play(); } }, 60);
+      if ("BarcodeDetector" in window) {
+        const det = new window.BarcodeDetector({
+          formats: ["code_128", "ean_13", "ean_8", "code_39", "upc_a", "qr_code"],
+        });
+        const tick = async () => {
+          if (!streamRef.current || !videoRef.current) return;
+          try {
+            const found = await det.detect(videoRef.current);
+            if (found?.length) {
+              const code = found[0].rawValue;
+              setScanCode(code);
+              stopCam();
+              try {
+                const { data } = await api.get(`/inventory/barcode/${code}`);
+                toast.success(`${data.product_name} . ${data.qty} in stock`);
+                setScanOpen(false);
+                setQ(data.sku);
+              } catch { toast.error("Scanned code did not match any product."); }
+              return;
+            }
+          } catch { /* keep trying */ }
+          setTimeout(tick, 350);
+        };
+        tick();
+      } else {
+        toast.info("Live detection is not supported here. Point the camera and type the code below.");
+      }
+    } catch {
+      toast.error("Camera permission was refused.");
+    }
+  };
+
+  useEffect(() => () => stopCam(), [stopCam]);
   const [picked, setPicked] = useState([]);
   const [rows, setRows] = useState([]);
   const [moves, setMoves] = useState([]);
@@ -197,6 +254,11 @@ export default function Inventory() {
         subtitle="Live stock, movements and low stock alerts."
         actions={
           <>
+            {can("inventory", "edit") && (
+              <Button variant="success" onClick={() => setReceiveOpen(true)} data-testid="receive-btn">
+                <PackageCheck className="h-4 w-4" /> Receive goods
+              </Button>
+            )}
             <Button variant="outline" onClick={() => setScanOpen(true)} data-testid="scan-btn">
               <ScanLine className="h-4 w-4" /> Scan barcode
             </Button>
@@ -351,7 +413,9 @@ export default function Inventory() {
       </Dialog>
 
       {/* Barcode scan dialog */}
-      <Dialog open={scanOpen} onOpenChange={setScanOpen}>
+      <ReceiveGoodsDialog open={receiveOpen} onOpenChange={setReceiveOpen} onDone={load} />
+
+      <Dialog open={scanOpen} onOpenChange={(v) => { setScanOpen(v); if (!v) stopCam(); }}>
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle className="font-display text-xl">Scan or enter barcode</DialogTitle>
@@ -360,10 +424,24 @@ export default function Inventory() {
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={scan} className="space-y-4">
-            <div className="grid place-items-center rounded-xl border border-dashed border-primary/30 bg-primary-soft/40 py-8">
-              <ScanLine className="h-10 w-10 animate-pulse text-primary" />
-              <p className="mt-2 text-xs text-muted-foreground">Waiting for scan input</p>
-            </div>
+            {camOn ? (
+              <div className="relative overflow-hidden rounded-xl border border-primary/40 bg-foreground/90">
+                <video ref={videoRef} playsInline muted className="h-52 w-full object-cover" />
+                <div className="pointer-events-none absolute inset-x-8 top-1/2 h-0.5 -translate-y-1/2 bg-primary/80" />
+                <p className="absolute bottom-2 left-0 right-0 text-center text-[11px] text-primary-foreground">
+                  Hold the barcode inside the frame
+                </p>
+              </div>
+            ) : (
+              <div className="grid place-items-center rounded-xl border border-dashed border-primary/30 bg-primary-soft/40 py-8">
+                <ScanLine className="h-10 w-10 animate-pulse text-primary" />
+                <p className="mt-2 text-xs text-muted-foreground">Use a scanner, or scan with the camera</p>
+              </div>
+            )}
+            <Button type="button" variant={camOn ? "outline" : "soft"} className="w-full"
+              onClick={() => (camOn ? stopCam() : startCam())} data-testid="camera-toggle">
+              {camOn ? <><CameraOff className="h-4 w-4" /> Stop camera</> : <><Camera className="h-4 w-4" /> Scan with camera</>}
+            </Button>
             <Input autoFocus value={scanCode} onChange={(e) => setScanCode(e.target.value)}
               placeholder="8901234567890" className="num h-11 text-center tracking-widest" data-testid="scan-input" />
             <DialogFooter>

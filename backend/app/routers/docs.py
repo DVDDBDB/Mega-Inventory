@@ -224,7 +224,7 @@ async def convert(kind: str, did: str, user: dict = Depends(get_current_user)):
     new_doc.update({
         "id": new_id(), "number": number, "kind": target, "status": "Draft",
         "date": dt.date.today().isoformat(),
-        "due_date": (dt.date.today() + dt.timedelta(days=15)).isoformat(),
+        "due_date": (dt.date.today() + dt.timedelta(days=7 if target == "invoices" else 15)).isoformat(),
         "terms": (settings.get("terms") or {}).get(TERMS_KEY[target], ""),
         "source_doc": src.get("number"), "paid_amount": 0,
         "created_by": user["id"], "created_by_name": user["name"],

@@ -7,7 +7,7 @@ import {
   Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
 import { api } from "@/lib/api";
-import { fdate, relative } from "@/lib/format";
+import { fdate, money, relative } from "@/lib/format";
 import { useAuth } from "@/context/AuthContext";
 import { StatCard } from "@/components/common/StatCard";
 import { StatusBadge } from "@/components/common/StatusBadge";
@@ -132,6 +132,38 @@ export default function Dashboard() {
             </button>
           )}
         </div>
+      )}
+
+      {/* Monthly target */}
+      {data?.target?.target > 0 && (
+        <Card data-testid="target-card">
+          <CardContent className="py-5">
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <div>
+                <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                  Monthly target . {data.target.month}
+                </p>
+                <p className="num mt-1 text-2xl font-bold">
+                  {money(data.target.achieved)}
+                  <span className="ml-1 text-sm font-medium text-muted-foreground">of {money(data.target.target)}</span>
+                </p>
+              </div>
+              <div className="text-right">
+                <p className="num text-2xl font-bold text-primary">{data.target.percent}%</p>
+                <p className="text-xs text-muted-foreground">{data.target.days_left} days left</p>
+              </div>
+            </div>
+            <div className="mt-4 h-3 overflow-hidden rounded-full bg-muted">
+              <div className="h-full rounded-full bg-gradient-warm transition-all duration-700"
+                style={{ width: `${Math.min(100, data.target.percent)}%` }} />
+            </div>
+            <p className="mt-2 text-xs text-muted-foreground">
+              {data.target.percent >= 100
+                ? "Target achieved. Excellent work."
+                : `${money(Math.max(0, data.target.target - data.target.achieved))} to go.`}
+            </p>
+          </CardContent>
+        </Card>
       )}
 
       {/* KPI cards */}

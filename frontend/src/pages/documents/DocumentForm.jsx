@@ -38,7 +38,7 @@ export const DocumentForm = ({ kind, open, onOpenChange, doc, presetLeadId, onSa
 
       const base = {
         lead_id: presetLeadId || "", customer_name: "", company: "", email: "", phone: "",
-        address: "", gstin: "", date: today(), valid_until: addDays(15), due_date: addDays(15),
+        address: "", gstin: "", date: today(), valid_until: addDays(15), due_date: addDays(kind === "invoices" ? 7 : 15),
         expected_delivery: addDays(10), items: [emptyItem()], discount: 0, notes: "",
         terms: (st.data.terms || {})[kind === "purchase-orders" ? "purchase_order" : kind.replace(/s$/, "")] || "",
         status: "Draft", supplier_id: "", supplier_name: "", purpose: "Stock Replenishment",
@@ -218,7 +218,7 @@ export const DocumentForm = ({ kind, open, onOpenChange, doc, presetLeadId, onSa
           <section className="grid gap-4 sm:grid-cols-3">
             <Field label="Document date"><Input type="date" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} /></Field>
             {cfg.hasValidUntil && <Field label="Valid until"><Input type="date" value={form.valid_until} onChange={(e) => setForm({ ...form, valid_until: e.target.value })} /></Field>}
-            {cfg.hasDueDate && <Field label="Payment due date"><Input type="date" value={form.due_date} onChange={(e) => setForm({ ...form, due_date: e.target.value })} /></Field>}
+            {cfg.hasDueDate && <Field label="Payment due date" hint={kind === "invoices" ? "Defaults to 7 days. You can change it." : undefined}><Input type="date" value={form.due_date} onChange={(e) => setForm({ ...form, due_date: e.target.value })} /></Field>}
             {cfg.hasExpectedDelivery && <Field label="Expected delivery"><Input type="date" value={form.expected_delivery} onChange={(e) => setForm({ ...form, expected_delivery: e.target.value })} /></Field>}
             <Field label="Payment terms"><Input value={form.payment_terms} onChange={(e) => setForm({ ...form, payment_terms: e.target.value })} /></Field>
           </section>

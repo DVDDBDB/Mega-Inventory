@@ -89,6 +89,19 @@ async def dashboard(user: dict = Depends(get_current_user)):
             {"key": "value", "label": "Total Invoice Value", "value": round(inv_total), "currency": True, "tone": "success", "icon": "TrendingUp"},
         ]
 
+    if role != "admin":
+        mstart = today.replace(day=1).isoformat()
+        achieved = 0
+        async for i in db.invoices.find({"created_by": user["id"], "date": {"$gte": mstart}}, {"total": 1}):
+            achieved += i.get("total", 0)
+        target = float(user.get("monthly_target") or 0)
+        out["target"] = {
+            "target": round(target), "achieved": round(achieved),
+            "percent": round(achieved / target * 100, 1) if target else 0,
+            "month": today.strftime("%B %Y"),
+            "days_left": (dt.date(today.year + (today.month == 12), (today.month % 12) + 1, 1) - today).days,
+        }
+
     logf = {} if role == "admin" else {"user_id": user["id"]}
     out["recent"] = await db.activity_logs.find(logf, {"_id": 0}).sort("created_at", -1).to_list(10)
     out["followups"] = await db.followups.find(

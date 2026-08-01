@@ -14,6 +14,8 @@ import {
 } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Field } from "@/pages/crm/LeadForm";
+import { downloadBarcode, printBarcodes } from "@/lib/barcode";
+import { Barcode, Printer, Wand2 } from "lucide-react";
 
 const blank = {
   name: "", sku: "", category: "", description: "", purchase_cost: 0, selling_price: "",
@@ -89,6 +91,13 @@ export const ProductsPanel = ({ markup = 40 }) => {
       key: "actions", label: "", align: "right",
       render: (r) => (
         <div className="flex justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
+          <Button size="iconSm" variant="outline" title="Print barcode label" data-testid={`print-bc-${r.sku}`}
+            onClick={() => printBarcodes(r, "Megatronix Vision", 1)}>
+            <Printer className="h-4 w-4" />
+          </Button>
+          <Button size="iconSm" variant="outline" title="Download barcode" onClick={() => downloadBarcode(r)}>
+            <Barcode className="h-4 w-4" />
+          </Button>
           <Button size="iconSm" variant="outline" onClick={() => { setEditing(r); setForm({ ...blank, ...r }); setOpen(true); }}>
             <Pencil className="h-4 w-4" />
           </Button>
@@ -109,6 +118,11 @@ export const ProductsPanel = ({ markup = 40 }) => {
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input value={q} onChange={(e) => setQ(e.target.value)} className="pl-9" placeholder="Search products by name, SKU or barcode" />
         </div>
+        {rows.length > 0 && (
+          <Button variant="outline" onClick={() => printBarcodes(rows, "Megatronix Vision", 1)} data-testid="print-all-bc">
+            <Printer className="h-4 w-4" /> Print all labels
+          </Button>
+        )}
         <Button onClick={() => { setEditing(null); setForm(blank); setOpen(true); }} data-testid="new-product">
           <Plus className="h-4 w-4" /> Add product
         </Button>
@@ -150,11 +164,29 @@ export const ProductsPanel = ({ markup = 40 }) => {
               <Field label="Product name" required>
                 <Input required value={form.name} data-testid="product-name" onChange={(e) => setForm({ ...form, name: e.target.value })} />
               </Field>
-              <Field label="SKU" required>
-                <Input required value={form.sku} data-testid="product-sku" onChange={(e) => setForm({ ...form, sku: e.target.value })} />
+              <Field label="SKU" required hint="Generated from the category. You can overwrite it.">
+                <div className="flex gap-2">
+                  <Input required value={form.sku} data-testid="product-sku" onChange={(e) => setForm({ ...form, sku: e.target.value })} />
+                  <Button type="button" variant="outline" size="icon" title="Generate SKU" data-testid="gen-sku"
+                    onClick={async () => {
+                      const { data } = await api.get("/products/next-sku", { params: { category: form.category } });
+                      setForm((f) => ({ ...f, sku: data.sku }));
+                      toast.success(`SKU ${data.sku} generated`);
+                    }}>
+                    <Wand2 className="h-4 w-4" />
+                  </Button>
+                </div>
               </Field>
               <Field label="Category" required>
-                <Select value={form.category} onValueChange={(v) => setForm({ ...form, category: v })}>
+                <Select value={form.category} onValueChange={async (v) => {
+                  setForm((f) => ({ ...f, category: v }));
+                  if (!editing && !form.sku) {
+                    try {
+                      const { data } = await api.get("/products/next-sku", { params: { category: v } });
+                      setForm((f) => ({ ...f, category: v, sku: data.sku }));
+                    } catch { /* ignore */ }
+                  }
+                }}>
                   <SelectTrigger data-testid="product-category"><SelectValue placeholder="Select category" /></SelectTrigger>
                   <SelectContent>{cats.map((c) => <SelectItem key={c.id} value={c.name}>{c.name}</SelectItem>)}</SelectContent>
                 </Select>
@@ -182,8 +214,15 @@ export const ProductsPanel = ({ markup = 40 }) => {
               <Field label="Minimum stock level">
                 <Input type="number" min="0" value={form.min_stock} onChange={(e) => setForm({ ...form, min_stock: e.target.value })} />
               </Field>
-              <Field label="Barcode" hint="Leave empty to generate automatically." className="sm:col-span-2">
-                <Input value={form.barcode} onChange={(e) => setForm({ ...form, barcode: e.target.value })} />
+              <Field label="Barcode" hint="Left empty, a unique barcode is created automatically and can be printed from the list." className="sm:col-span-2">
+                <div className="flex gap-2">
+                  <Input value={form.barcode} onChange={(e) => setForm({ ...form, barcode: e.target.value })} />
+                  {editing?.barcode && (
+                    <Button type="button" variant="outline" onClick={() => printBarcodes(editing, "Megatronix Vision", 1)}>
+                      <Printer className="h-4 w-4" /> Label
+                    </Button>
+                  )}
+                </div>
               </Field>
             </div>
             <Field label="Description">

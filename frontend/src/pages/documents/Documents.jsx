@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { Download, Plus, Search } from "lucide-react";
+import { ArrowRightLeft, Download, Loader2, Plus, Search } from "lucide-react";
 import { toast } from "sonner";
 import { api, errMsg } from "@/lib/api";
 import { downloadCSV, fdate, money } from "@/lib/format";
@@ -15,6 +15,14 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { DOC_CONFIG } from "./config";
 import { DocumentForm } from "./DocumentForm";
 import { DocumentView } from "./DocumentView";
+import {
+  Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,
+} from "@/components/ui/dialog";
+
+const SOURCE = {
+  proformas: { kind: "quotations", label: "quotation", button: "From quotation" },
+  invoices: { kind: "proformas", label: "proforma invoice", button: "From proforma" },
+};
 
 export default function Documents({ kind }) {
   const cfg = DOC_CONFIG[kind];
@@ -28,6 +36,27 @@ export default function Documents({ kind }) {
   const [editing, setEditing] = useState(null);
   const [viewId, setViewId] = useState(params.get("open") || null);
   const [presetLead, setPresetLead] = useState(params.get("lead") || "");
+  const src = SOURCE[kind];
+  const [srcOpen, setSrcOpen] = useState(false);
+  const [srcRows, setSrcRows] = useState(null);
+
+  const openSource = async () => {
+    setSrcOpen(true); setSrcRows(null);
+    try {
+      const { data } = await api.get(`/documents/${src.kind}`, { params: { limit: 100 } });
+      setSrcRows(data.items);
+    } catch (e) { toast.error(errMsg(e)); setSrcOpen(false); }
+  };
+
+  const pullFrom = async (doc) => {
+    try {
+      const { data } = await api.post(`/documents/${src.kind}/${doc.id}/convert`);
+      toast.success(`${data.number} created from ${doc.number}`);
+      setSrcOpen(false);
+      load();
+      setViewId(data.id);
+    } catch (e) { toast.error(errMsg(e)); }
+  };
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -87,6 +116,11 @@ export default function Documents({ kind }) {
                 <Download className="h-4 w-4" /> Export
               </Button>
             )}
+            {src && can(cfg.module, "add") && (
+              <Button variant="soft" onClick={openSource} data-testid="doc-from-source">
+                <ArrowRightLeft className="h-4 w-4" /> {src.button}
+              </Button>
+            )}
             {can(cfg.module, "add") && (
               <Button onClick={() => { setEditing(null); setPresetLead(""); setFormOpen(true); }} data-testid="doc-new">
                 <Plus className="h-4 w-4" /> New {cfg.singular}
@@ -124,6 +158,44 @@ export default function Documents({ kind }) {
               </Button>
             )} />}
         />
+      )}
+
+      {src && (
+        <Dialog open={srcOpen} onOpenChange={setSrcOpen}>
+          <DialogContent className="max-h-[85vh] max-w-2xl overflow-y-auto scroll-slim">
+            <DialogHeader>
+              <DialogTitle className="font-display text-xl">Create from a {src.label}</DialogTitle>
+              <DialogDescription>
+                Pick the {src.label} and everything &mdash; customer, products, prices, tax and discount &mdash;
+                is carried over. Nothing is typed twice.
+              </DialogDescription>
+            </DialogHeader>
+            {!srcRows ? (
+              <div className="grid h-32 place-items-center"><Loader2 className="h-5 w-5 animate-spin text-primary" /></div>
+            ) : srcRows.length === 0 ? (
+              <EmptyState title={`No ${src.label}s available`}
+                description={`Create a ${src.label} first and it will be available here.`} />
+            ) : (
+              <div className="space-y-2">
+                {srcRows.map((d) => (
+                  <button key={d.id} onClick={() => pullFrom(d)} data-testid={`pull-${d.number}`}
+                    className="flex w-full items-center justify-between gap-3 rounded-lg border border-border bg-card px-4 py-3 text-left transition-colors hover:border-primary/50 hover:bg-primary-soft/40">
+                    <span className="min-w-0">
+                      <span className="num block text-sm font-semibold">{d.number}</span>
+                      <span className="block truncate text-xs text-muted-foreground">
+                        {d.customer_name} . {d.company} . {fdate(d.date)}
+                      </span>
+                    </span>
+                    <span className="flex shrink-0 items-center gap-3">
+                      <span className="num text-sm font-semibold">{money(d.total)}</span>
+                      <StatusBadge status={d.status} />
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </DialogContent>
+        </Dialog>
       )}
 
       <DocumentForm
