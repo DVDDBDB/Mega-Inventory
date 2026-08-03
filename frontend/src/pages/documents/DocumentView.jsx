@@ -66,7 +66,7 @@ export const DocumentView = ({ kind, docId, open, onOpenChange, onChanged, onEdi
         ) : (
           <div className="flex min-h-full flex-col">
             {/* Action bar */}
-            <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 border-b border-border bg-background/95 px-5 py-3 backdrop-blur print:hidden">
+            <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 border-b border-border bg-background/95 px-5 py-3 pr-14 backdrop-blur print:hidden">
               <div className="mr-auto">
                 <p className="num font-display text-lg font-bold">{doc.number}</p>
                 <p className="text-xs text-muted-foreground">{cfg.singular} . {fdate(doc.date)}</p>

@@ -77,7 +77,7 @@ export const ProductsPanel = ({ markup = 40 }) => {
       render: (r) => (
         <div className="min-w-0">
           <p className="truncate text-sm font-semibold">{r.name}</p>
-          <p className="num truncate text-xs text-muted-foreground">{r.sku} . {r.model_no || r.sku} . {r.barcode}</p>
+          <p className="num truncate text-xs text-muted-foreground">{[r.sku, r.model_no && r.model_no !== r.sku ? r.model_no : null, r.barcode].filter(Boolean).join(" . ")}</p>
         </div>
       ),
     },
@@ -195,6 +195,10 @@ export const ProductsPanel = ({ markup = 40 }) => {
                   <SelectTrigger data-testid="product-category"><SelectValue placeholder="Select category" /></SelectTrigger>
                   <SelectContent>{cats.map((c) => <SelectItem key={c.id} value={c.name}>{c.name}</SelectItem>)}</SelectContent>
                 </Select>
+              </Field>
+              <Field label="Model number" hint="Printed under the barcode on every sticker. Falls back to the SKU.">
+                <Input value={form.model_no || ""} data-testid="product-model"
+                  onChange={(e) => setForm({ ...form, model_no: e.target.value })} placeholder={form.sku || "RC-4500"} />
               </Field>
               <Field label="Unit of measurement">
                 <Select value={form.uom} onValueChange={(v) => setForm({ ...form, uom: v })}>

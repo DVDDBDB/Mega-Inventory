@@ -341,7 +341,8 @@ export default function Inventory() {
       )}
 
       <Tabs defaultValue="stock">
-        <TabsList>
+        <div className="scroll-slim -mx-1 max-w-full overflow-x-auto px-1">
+          <TabsList>
           <TabsTrigger value="stock" data-testid="tab-stock">Stock</TabsTrigger>
           <TabsTrigger value="reorder" data-testid="tab-reorder">
             Reorder
@@ -359,6 +360,7 @@ export default function Inventory() {
             </TabsTrigger>
           )}
         </TabsList>
+        </div>
 
         <TabsContent value="stock" className="mt-5 space-y-4">
           <div className="flex flex-col gap-3 sm:flex-row">

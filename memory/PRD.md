@@ -44,14 +44,50 @@ Real backend: FastAPI + MongoDB + JWT + bcrypt. Frontend: React, Tailwind, shadc
 20. **"Going quiet" widget** on the dashboard — leads with no scheduled follow-up and no activity for a
     week, with an idle-day counter, so nothing dies silently.
 
+## Operations upgrade (v3 — June 2026)
+21. **Invoice OCR on Receive goods** — upload a photo or PDF of the supplier bill and a vision model
+    (`gemini-3-flash-preview` via the Emergent LLM key, `POST /api/inventory/ocr-invoice`) reads the
+    supplier, GSTIN, invoice number and date, every product line with qty/rate/GST, freight and other
+    charges and the bill total. Lines are fuzzy-matched to the catalogue (auto-match at 0.82, "looks
+    close" warning between 0.6 and 0.82) and to the selected purchase order, new items are flagged, and
+    warnings are raised when the read lines or the PO total do not agree with the printed bill total.
+    Every field stays editable, and each receipt is stored in `goods_receipts`.
+22. **Auto stock-out on tax invoices** — creating an invoice (directly or by converting a proforma)
+    issues stock for every line and writes a Stock Out movement that references the invoice number.
+23. **Unknown products go negative** — a product on an invoice that is not in the catalogue is created
+    automatically, goes to negative stock, is shown in red with a "Negative" badge and a banner in
+    Inventory, and all admins plus the staff member who raised the invoice are notified in-app.
+24. **PO matching in Add stock** — the manual add-stock dialog can book the quantity against an open
+    purchase order (only POs that actually have that product pending) with a "Mark fully received" option.
+25. **Converted leads leave the CRM** — moving a lead to Converted hides it from the Leads list and the
+    Pipeline, closes every open follow-up automatically, and keeps the record only under Customers.
+    `GET /api/leads?include_converted=true` still returns them for reporting.
+26. **Stock audit module** — `/api/stock-audits`. Count by scanning barcodes (camera or USB/bluetooth
+    scanner; every scan adds one piece, unreadable codes are kept in an unmatched list) or by searching
+    and adding products manually. The whole batch is submitted at once, compared line by line with book
+    stock, and an Admin approves (stock is corrected with audit-referenced movements) or rejects with
+    remarks. Admins are notified on submission, the submitter on the decision.
+27. **Accountant role + `stock_audit` permission module** — stock audits are limited to Admin and
+    Accountant; approval and rejection remain Admin-only.
+28. **Barcode sticker sheets** — "Print stickers" and "Download stickers" on Inventory and on
+    Admin Settings -> Products produce an A4 grid of stickers for every (filtered) product with the
+    company name, product name, price, barcode and the **model number printed below the barcode**.
+    Products now carry an optional Model number field that falls back to the SKU.
+
 ## Known limitation
 - SMTP credentials are not configured yet, so every outgoing email is stored in
   **Admin Settings -> Email outbox** instead of being delivered. Adding host/user/password in
   Admin Settings -> Email switches real delivery on with no code change.
 - PDF generation uses the browser print dialog (Print / Save as PDF).
 
+## Backlog / next up
+- P1: SMTP credentials so emails leave the outbox (host/user/password in Admin Settings -> Email).
+- P2: sticker sheet as a real PDF (currently a print-ready HTML sheet + browser print).
+- P2: audit history filters (by status, by counter, by date) and CSV export of variances.
+
 ## Seeded accounts
 - Admin: ai.jaineel@gmail.com / Admin@123
+- Accountant: accounts@megatronixvision.com / Staff@123
 - Sales: rohan.sales@megatronixvision.com / Staff@123, ayesha.sales@... / Staff@123
 - Telecaller: nikhil.tele@megatronixvision.com / Staff@123
 - Store: priya.store@megatronixvision.com / Staff@123
