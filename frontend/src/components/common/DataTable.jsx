@@ -2,7 +2,7 @@ import React from "react";
 import { cn } from "@/lib/utils";
 
 /** Responsive table: real table on md+, stacked cards on mobile. */
-export const DataTable = ({ columns, rows, onRowClick, rowKey = "id", empty, mobileTitle, className }) => {
+export const DataTable = ({ columns, rows, onRowClick, rowKey = "id", empty, mobileTitle, className, rowClassName }) => {
   if (!rows?.length) return empty || null;
   return (
     <div className={cn("w-full", className)}>
@@ -32,7 +32,8 @@ export const DataTable = ({ columns, rows, onRowClick, rowKey = "id", empty, mob
                   onClick={onRowClick ? () => onRowClick(r) : undefined}
                   className={cn(
                     "border-b border-border/70 last:border-0 transition-colors",
-                    onRowClick && "cursor-pointer hover:bg-primary-soft/40"
+                    onRowClick && "cursor-pointer hover:bg-primary-soft/40",
+                    rowClassName?.(r)
                   )}
                 >
                   {columns.map((c) => (
@@ -54,7 +55,8 @@ export const DataTable = ({ columns, rows, onRowClick, rowKey = "id", empty, mob
             onClick={onRowClick ? () => onRowClick(r) : undefined}
             className={cn(
               "flex flex-col gap-2 rounded-xl border border-border bg-card p-4 shadow-xs",
-              onRowClick && "cursor-pointer active:scale-[0.995]"
+              onRowClick && "cursor-pointer active:scale-[0.995]",
+              rowClassName?.(r)
             )}
           >
             {mobileTitle && <div className="mb-1">{mobileTitle(r)}</div>}

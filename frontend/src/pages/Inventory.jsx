@@ -5,7 +5,8 @@ import {
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { ReceiveGoodsDialog } from "./inventory/ReceiveGoodsDialog";
-import { Camera, CameraOff, PackageCheck } from "lucide-react";
+import { StockAuditPanel } from "./inventory/StockAuditPanel";
+import { Camera, CameraOff, ClipboardList, PackageCheck, TrendingDown } from "lucide-react";
 import { toast } from "sonner";
 import { api, errMsg } from "@/lib/api";
 import { downloadCSV, fdatetime, money } from "@/lib/format";
@@ -100,18 +101,21 @@ export default function Inventory() {
   const [moveOpen, setMoveOpen] = useState(false);
   const [scanOpen, setScanOpen] = useState(false);
   const [scanCode, setScanCode] = useState("");
-  const [form, setForm] = useState({ product_id: "", direction: "in", qty: 1, reason: "Manual stock entry", reference: "", supplier: "", invoice_file: "" });
+  const [form, setForm] = useState({ product_id: "", direction: "in", qty: 1, reason: "Manual stock entry", reference: "", supplier: "", invoice_file: "", po_id: "", mark_fully_received: false });
+  const [openPos, setOpenPos] = useState([]);
+  const [audits, setAudits] = useState([]);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [inv, mv, ro] = await Promise.all([
+      const [inv, mv, ro, au] = await Promise.all([
         api.get("/inventory", { params: { q, category, low_only: lowOnly } }),
         api.get("/inventory/moves"),
         api.get("/inventory/reorder").catch(() => ({ data: [] })),
+        api.get("/stock-audits").catch(() => ({ data: [] })),
       ]);
-      setRows(inv.data); setMoves(mv.data); setReorder(ro.data);
+      setRows(inv.data); setMoves(mv.data); setReorder(ro.data); setAudits(au.data);
     } catch (e) { toast.error(errMsg(e)); } finally { setLoading(false); }
   }, [q, category, lowOnly]);
 
@@ -119,22 +123,29 @@ export default function Inventory() {
   useEffect(() => {
     api.get("/categories").then((r) => setCategories(r.data)).catch(() => {});
     api.get("/suppliers").then((r) => setSuppliers(r.data)).catch(() => {});
+    api.get("/purchase-orders/open").then((r) => setOpenPos(r.data)).catch(() => {});
   }, []);
 
   const lowCount = rows.filter((r) => r.qty <= r.min_stock).length;
+  const negative = rows.filter((r) => r.qty < 0);
 
   const openMove = (product_id, direction) => {
-    setForm({ product_id, direction, qty: 1, reason: direction === "in" ? REASONS_IN[0] : REASONS_OUT[0], reference: "", supplier: "", invoice_file: "" });
+    setForm({ product_id, direction, qty: 1, reason: direction === "in" ? REASONS_IN[0] : REASONS_OUT[0], reference: "", supplier: "", invoice_file: "", po_id: "", mark_fully_received: false });
     setMoveOpen(true);
   };
+
+  const posForProduct = openPos.filter((p) =>
+    p.items?.some((i) => i.product_id === form.product_id || i.pending_qty > 0));
 
   const submitMove = async (e) => {
     e.preventDefault();
     setBusy(true);
     try {
-      await api.post("/inventory/move", { ...form, qty: Number(form.qty) });
-      toast.success(`Stock ${form.direction === "in" ? "added" : "issued"} successfully`);
+      const { data } = await api.post("/inventory/move", { ...form, qty: Number(form.qty) });
+      toast.success(`Stock ${form.direction === "in" ? "added" : "issued"} successfully`
+        + (data?.po_status ? ` \u00b7 PO marked ${data.po_status}` : ""));
       setMoveOpen(false);
+      api.get("/purchase-orders/open").then((r) => setOpenPos(r.data)).catch(() => {});
       load();
     } catch (err) { toast.error(errMsg(err)); } finally { setBusy(false); }
   };
@@ -166,8 +177,10 @@ export default function Inventory() {
       key: "qty", label: "Available", align: "right",
       render: (r) => (
         <div className="flex items-center justify-end gap-2">
-          <span className={cn("num text-sm font-bold", r.qty <= r.min_stock ? "text-destructive" : "text-foreground")}>{r.qty}</span>
-          {r.qty <= r.min_stock && <StatusBadge status="Low" tone="danger" dot={false} className="text-[10px]" />}
+          <span className={cn("num text-sm font-bold", r.qty < 0 ? "text-destructive" : r.qty <= r.min_stock ? "text-destructive" : "text-foreground")}>{r.qty}</span>
+          {r.qty < 0
+            ? <StatusBadge status="Negative" tone="danger" dot={false} className="text-[10px]" />
+            : r.qty <= r.min_stock && <StatusBadge status="Low" tone="danger" dot={false} className="text-[10px]" />}
         </div>
       ),
     },
@@ -276,6 +289,26 @@ export default function Inventory() {
         }
       />
 
+      {negative.length > 0 && (
+        <div className="flex flex-col gap-2 rounded-xl border border-destructive/50 bg-destructive-soft px-4 py-3" data-testid="negative-banner">
+          <p className="flex items-center gap-2 text-sm font-semibold text-destructive">
+            <TrendingDown className="h-5 w-5" />
+            {negative.length} product{negative.length > 1 ? "s are" : " is"} in negative stock
+          </p>
+          <p className="text-xs text-foreground/70">
+            These were invoiced before they were ever received. Receive the supplier bill or run a stock
+            count to bring them back to a true quantity.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {negative.map((n) => (
+              <span key={n.product_id} className="num rounded-full border border-destructive/40 bg-card px-2.5 py-1 text-xs font-semibold text-destructive">
+                {n.product_name} {n.qty}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+
       {lowCount > 0 && (
         <button onClick={() => setLowOnly(!lowOnly)}
           className={cn("flex w-full items-center gap-3 rounded-xl border px-4 py-3 text-left transition-colors",
@@ -296,6 +329,14 @@ export default function Inventory() {
             {reorder.length > 0 && <span className="num ml-1.5 rounded-full bg-destructive px-1.5 text-[10px] font-bold text-destructive-foreground">{reorder.length}</span>}
           </TabsTrigger>
           <TabsTrigger value="moves" data-testid="tab-moves">Movement history</TabsTrigger>
+          <TabsTrigger value="audits" data-testid="tab-audits">
+            Stock audit
+            {audits.filter((a) => a.status === "Pending Approval").length > 0 && (
+              <span className="num ml-1.5 rounded-full bg-warning px-1.5 text-[10px] font-bold text-warning-foreground">
+                {audits.filter((a) => a.status === "Pending Approval").length}
+              </span>
+            )}
+          </TabsTrigger>
         </TabsList>
 
         <TabsContent value="stock" className="mt-5 space-y-4">
@@ -314,7 +355,7 @@ export default function Inventory() {
             </Select>
           </div>
           {loading ? <LoadingRows /> : (
-            <DataTable columns={columns} rows={rows}
+            <DataTable columns={columns} rows={rows} rowClassName={(r) => r.qty < 0 && "bg-destructive-soft/60"}
               empty={<EmptyState icon={Boxes} title="No stock records" description="Add products from Admin Settings and they will appear here." />} />
           )}
         </TabsContent>
@@ -361,6 +402,11 @@ export default function Inventory() {
                 description="Every stock in and stock out will be recorded here with the staff member and reason." />} />
           )}
         </TabsContent>
+
+        <TabsContent value="audits" className="mt-5">
+          <StockAuditPanel stock={rows} audits={audits} onDone={load} />
+        </TabsContent>
+
       </Tabs>
 
       {/* Stock move dialog */}
@@ -396,6 +442,37 @@ export default function Inventory() {
                 <Input value={form.reference} onChange={(e) => setForm({ ...form, reference: e.target.value })} />
               </Field>
             </div>
+            {form.direction === "in" && (
+              <div className="space-y-3 rounded-xl border border-primary/25 bg-primary-soft/40 p-3">
+                <Field label="Book against a purchase order" hint="Optional. The received quantity is written back to the PO line.">
+                  <Select value={form.po_id || "none"} onValueChange={(v) => {
+                    const po = openPos.find((p) => p.id === v);
+                    setForm({
+                      ...form, po_id: v === "none" ? "" : v,
+                      supplier: po?.supplier_name || form.supplier,
+                      reference: po?.number || form.reference,
+                      reason: v === "none" ? form.reason : "Purchase order received",
+                      mark_fully_received: v === "none" ? false : form.mark_fully_received,
+                    });
+                  }}>
+                    <SelectTrigger data-testid="move-po"><SelectValue placeholder="No purchase order" /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="none">No purchase order</SelectItem>
+                      {posForProduct.map((p) => (
+                        <SelectItem key={p.id} value={p.id}>{p.number} &middot; {p.supplier_name} &middot; {p.status}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </Field>
+                {form.po_id && (
+                  <label className="flex cursor-pointer items-center gap-2 text-xs font-medium">
+                    <Checkbox checked={form.mark_fully_received} data-testid="move-mark-full"
+                      onCheckedChange={(v) => setForm({ ...form, mark_fully_received: !!v })} />
+                    Mark this purchase order fully received
+                  </label>
+                )}
+              </div>
+            )}
             {form.direction === "in" && (
               <Field label="Supplier invoice" hint="Attach the supplier invoice file name or reference.">
                 <Textarea rows={2} value={form.invoice_file} onChange={(e) => setForm({ ...form, invoice_file: e.target.value })} />

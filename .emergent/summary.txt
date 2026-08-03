@@ -1,0 +1,137 @@
+<analysis>Here is the handover summary for the next agent:
+
+**original_problem_statement**: 
+Build a modern, responsive ERP and CRM Web Application for Megatronix Vision (branding: Robusto Cases). Needs Admin, Sales Staff, and Telecaller roles. Core modules include: CRM/Lead management, follow-ups, Quotations, Proforma Invoices, Invoices, Purchase Orders, Inventory (with barcodes), Suppliers, and Analytics. Needs strict role-based and record-level access control. Design must be Warm neutral + amber/orange accent, light mode default. Needs real backend (FastAPI + MongoDB) and actual functionality.
+
+**User's preferred language**: English (Please respond in English only).
+
+**what currently exists?**: 
+A fully functional, full-stack prototype (FastAPI backend + React frontend). It includes a robust auth system (JWT), role-based routing, a beautifully styled UI (shadcn, custom warm/amber HSL tokens), a CRM Pipeline Kanban board, document generation (Quotations, POs, Invoices), inventory tracking with auto-SKU/barcode generation, and an Admin dashboard. Seed data is present. 
+
+**Last working item**:
+- **Last item agent was working**: The agent was receiving a batch of complex feature requests (Invoice OCR, Stock Audits, Auto stock-out, CRM converted leads logic) but hit the maximum context limit. The agent explicitly instructed the user to fork the chat, meaning **no code was written for the final 6 requests**.
+- **Status**: BLOCKED (Context limit reached in previous session; Handed over to new agent).
+- **Agent Testing Done**: N/A for the pending features.
+- **Which testing method agent to use?**: backend testing agent + frontend testing agent after implementing the new features.
+- **User Testing Done**: N
+
+**All Pending/In progress Issue list**:
+*None actively broken. The app is stable. However, the requested features below must be treated as P0.*
+
+**In progress Task List**:
+*None. The previous agent stopped before starting the new implementations.*
+
+**Upcoming and Future Tasks**:
+*CRITICAL: The previous agent hit a context limit. The user has provided exact specifications for the following features which MUST be implemented immediately.*
+
+- **Task 1 (P0): Invoice OCR (Receive Goods)**
+  - *Details*: In the Receive goods dialog, allow uploading a supplier bill (PDF/Photo). Use  (vision model) via a new endpoint (). Extract: Supplier name, invoice number, invoice date, GSTIN, line items (product, qty, rate, tax), **freight/other charges**, and **bill total**. 
+  - *Logic*: Auto-match lines to existing products/PO lines, flag new items, cross-check the extracted total against PO total (warn on mismatch). Populate the dialog with editable fields.
+- **Task 2 (P0): CRM Converted Leads Logic**
+  - *Details*: When a lead is moved to , hide it from the CRM list/Pipeline. Auto-close all open follow-ups for it. Show this entity ONLY in the Customers list.
+- **Task 3 (P0): Auto Stock-Out on Tax Invoice**
+  - *Details*: When a tax invoice is created, automatically deduct the product quantities from inventory. Write a Stock Out movement referencing the invoice number.
+- **Task 4 (P0): Unknown Products (Negative Stock) Handling**
+  - *Details*: During invoice creation (Task 3), if a product isn't in the system, auto-create it with **negative stock**. Show these prominently in red in the Inventory tab. Send an in-app notification to all Admins + the staff member who raised the invoice.
+- **Task 5 (P0): PO Matching in Add Stock**
+  - *Details*: Add a PO picker to the manual Add stock dialog with a Mark Fully Received option (reusing logic already built for the Receive Goods flow).
+- **Task 6 (P0): Stock Audit Module**
+  - *Details*: Build a new module where a manager can enter physical stock counts to compare against system stock. Record discrepancies with remarks. Notify Admins. Maintain an audit history table requiring Admin approval/rejection with remarks.
+- **Task 7 (P1): Email SMTP Integration**
+  - *Details*: The backend has emailer setup, but lacks SMTP credentials. Prompt user if they have them, otherwise ensure graceful fallback.
+
+**Completed work in this session**:
+- Initial FastAPI + MongoDB backend architecture (DONE)
+- Frontend core, shadcn integration, Warm/Amber design system (DONE)
+- Auth system, Role-based routing, Sidebar/AppShell (DONE)
+- CRM Leads, Lead Form, Follow-ups, Pipeline Kanban (DONE)
+- Document modules (Quotation, Proforma, Invoice, PO) with create from source flow (DONE)
+- Inventory base, Goods Receipt, Auto SKU/Barcode via  (DONE)
+- Admin Analytics, Staff Management, Monthly Targets, Settings (DONE)
+- Command Palette (Ctrl+K), Bulk Actions, Duplicate Phone Warning (DONE)
+
+**Earlier issues found/mentioned but not fixed**:
+- None. The previous agent resolved minor bugs (like phone number spacing in duplicate checks) before hitting the context limit.
+
+**Known issue recurrence from previous fork**:
+- N/A (First fork)
+
+**Code Architecture**:
+- : FastAPI app.
+  - : , , , , , 
+  - Core: , , , , 
+- : React App.
+  - : shadcn components.
+  - : Reusable UI (DataTable, StatCard, etc.)
+  - : Page modules for CRM, Documents, Inventory, Settings.
+  - :  (axios setup), , .
+
+**Key Technical Concepts**:
+- Backend: Python, FastAPI, MongoDB (Motor async), JWT Auth.
+- Frontend: React, Tailwind CSS, shadcn/ui, .
+- Styling: Strict token-first design system. Colors MUST be in HSL variables in . 
+
+**key DB schema**:
+- : {email, role, active, target}
+- : {lead_no, status, assigned_to_id, phone, email, ...}
+- : {sku, name, price, stock, min_stock, ...}
+- : {product_id, qty_change, type (Stock In/Out), reference, ...}
+- : {type (quotation, invoice, po), number, items: [], total, status, ...}
+
+**changes in tech stack**:
+- Added  for frontend barcode rendering.
+
+**All files of reference**:
+- 
+- , , 
+-  (Needs OCR integration)
+-  (Needs filtering for Converted leads)
+-  (Needs auto stock-out logic connection)
+
+**Areas that need refactoring**:
+- The backend  and frontend  will need careful expansion to handle the OCR logic without breaking existing manual entry.
+
+**key api endpoints**:
+- 
+- 
+- 
+- 
+- *New required*: 
+
+**Critical Info for New Agent**:
+- **Deployment Warning**: The user has deployed this app to production. YOU ONLY HAVE ACCESS TO THE PREVIEW ENVIRONMENT. If testing features, do so in the preview environment.
+- **Design Rule**: NEVER write  or raw colors in components. Always use semantic CSS tokens defined in  (, ) formatted strictly as space-separated HSL values (e.g., ).
+- **Context Limit**: You are starting fresh because the previous agent ran out of memory. Begin immediately with the pending tasks listed above.
+
+**documents and test reports created in this job**:
+- 
+
+**Last 10 User Messages and any pending HUMAN messages**:
+- *User*: Asks for Invoice OCR using Emergent LLM key. (Pending Implementation)
+- *User*: Asks for Auto stock-out on tax invoice, negative stock for unknown products, PO matching in Add Stock. (Pending Implementation)
+- *User*: Asks for CRM converted leads to be hidden and follow-ups closed, plus a Stock Audit module. (Pending Implementation)
+- *User*: Did not understand why they needed to start a new chat. Support agent explained forking.
+- **Action Required**: Acknowledge the handover and begin implementing the 6 pending tasks (OCR, Stock-out, Negative stock, PO Matching, Audits, CRM lead hiding).
+
+**Project Health Check**:
+- Backend: Healthy
+- Frontend: Healthy
+- Mocked: Real backend is used.
+
+**3rd Party Integrations**:
+- Emergent LLM Key (Required for the upcoming Invoice OCR task)
+
+**Testing status**:
+- Testing agent used after significant changes: YES (in previous session)
+- Troubleshoot agent used after agent stuck in loop: NO
+- Test files created: None
+- Known regressions: None
+
+**Credentials to test flow**:
+- Admin: 
+- Sales: 
+- Telecaller: 
+- *Password for all*: 
+
+**What agent forgot to execute**:
+- The agent was forced to stop due to context limits, leaving the following unexecuted: Invoice OCR, CRM converted lead hiding, Auto stock-out on invoices, Negative stock creation for missing items, PO matching in manual stock add, and the Stock Audit module.</analysis>

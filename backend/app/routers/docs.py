@@ -7,6 +7,7 @@ from pydantic import BaseModel
 from ..db import db, next_number
 from ..emailer import default_cc, render, send_email
 from ..security import get_current_user, new_id, now_iso, require, scope_filter
+from ..stock import stock_out_for_invoice
 from ..utils import admin_ids, clean, diff, log, notify
 
 router = APIRouter(tags=["documents"])
@@ -151,6 +152,8 @@ async def create_doc(kind: str, body: DocIn, user: dict = Depends(get_current_us
                 await log(user, "convert", "customers",
                           f"{lead.get('customer_name')} moved to Customers", lead.get("lead_no"))
         await db.leads.update_one({"id": body.lead_id}, {"$set": upd})
+    if kind == "invoices":
+        doc["stock_out"] = await stock_out_for_invoice(user, doc)
     return clean(doc)
 
 
@@ -243,6 +246,8 @@ async def convert(kind: str, did: str, user: dict = Depends(get_current_user)):
                 upd.update({"is_customer": True, "customer_no": await next_number("customer"),
                             "customer_since": now_iso()})
         await db.leads.update_one({"id": new_doc["lead_id"]}, {"$set": upd})
+    if target == "invoices":
+        new_doc["stock_out"] = await stock_out_for_invoice(user, new_doc)
     return clean(new_doc)
 
 

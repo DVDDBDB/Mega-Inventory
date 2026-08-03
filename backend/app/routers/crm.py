@@ -22,6 +22,27 @@ def phone_regex(phone: str, tail: int = 8):
     return "[^0-9]*".join(digits)
 
 
+async def close_on_convert(user: dict, lead_id: str):
+    """A converted lead leaves the CRM: open follow-ups are closed and the record
+    lives on in Customers only."""
+    lead = await db.leads.find_one({"id": lead_id}, {"_id": 0})
+    if not lead:
+        return
+    res = await db.followups.update_many(
+        {"lead_id": lead_id, "status": {"$ne": "Completed"}},
+        {"$set": {"status": "Completed", "closed_reason": "Closed automatically - lead converted",
+                  "closed_at": now_iso()}})
+    upd = {"converted_at": lead.get("converted_at") or now_iso(), "updated_at": now_iso()}
+    if not lead.get("is_customer"):
+        upd.update({"is_customer": True, "customer_no": await next_number("customer"),
+                    "customer_since": now_iso()})
+    await db.leads.update_one({"id": lead_id}, {"$set": upd})
+    await log(user, "convert", "customers",
+              f"{lead.get('customer_name')} converted - moved to Customers"
+              + (f", {res.modified_count} open follow-up(s) closed" if res.modified_count else ""),
+              lead.get("lead_no"))
+
+
 def lead_scope(user: dict, extra=None) -> dict:
     f = dict(extra or {})
     if user.get("role") == "admin":
@@ -66,11 +87,14 @@ async def list_leads(
     source: Optional[str] = None, product: Optional[str] = None,
     date_from: Optional[str] = None, date_to: Optional[str] = None,
     is_customer: Optional[bool] = None,
+    include_converted: bool = False,
     page: int = 1, limit: int = 50,
 ):
     f = {}
     if status and status != "all":
         f["status"] = status
+    elif not include_converted:
+        f["status"] = {"$ne": "Converted"}
     if assigned_to and assigned_to != "all":
         f["assigned_to"] = assigned_to
     if created_by and created_by != "all":
@@ -182,6 +206,9 @@ async def bulk_update(body: BulkIn, user: dict = Depends(require("crm", "edit"))
     await log(user, "update", "crm", f"Bulk updated {len(ids)} leads",
               ", ".join(l.get("lead_no", "") for l in allowed[:6]),
               [{"field": k, "from": "(multiple)", "to": v} for k, v in upd.items() if k != "updated_at"])
+    if body.status == "Converted":
+        for i in ids:
+            await close_on_convert(user, i)
     return {"ok": True, "updated": len(ids)}
 
 
@@ -290,6 +317,8 @@ async def update_lead(lid: str, body: LeadUpdate, user: dict = Depends(require("
     await db.leads.update_one({"id": lid}, {"$set": upd})
     await log(user, "update", "crm", f"Updated lead {old.get('customer_name')}",
               old.get("lead_no"), diff(old, upd))
+    if upd.get("status") == "Converted":
+        await close_on_convert(user, lid)
     return await db.leads.find_one({"id": lid}, {"_id": 0})
 
 
@@ -407,6 +436,8 @@ async def create_followup(body: FollowupIn, user: dict = Depends(require("crm", 
         upd["status"] = body.lead_status
     await db.leads.update_one({"id": body.lead_id}, {"$set": upd})
     await log(user, "create", "crm", f"Logged follow-up for {lead.get('customer_name')}", lead.get("lead_no"))
+    if upd.get("status") == "Converted":
+        await close_on_convert(user, body.lead_id)
     return clean(doc)
 
 

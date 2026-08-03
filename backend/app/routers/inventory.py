@@ -1,9 +1,10 @@
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel
 
 from ..db import db, next_number
+from ..ocr import read_supplier_bill, similar
 from ..security import admin_only, get_current_user, new_id, now_iso, require
 from ..utils import admin_ids, clean, diff, log, notify
 
@@ -220,6 +221,38 @@ class StockIn(BaseModel):
     reference: Optional[str] = ""
     supplier: Optional[str] = ""
     invoice_file: Optional[str] = ""
+    po_id: Optional[str] = ""
+    mark_fully_received: bool = False
+
+
+async def _apply_po_receipt(user: dict, po: dict, product_id: str, product_name: str,
+                            qty: float, mark_full: bool, invoice_no: str = "",
+                            invoice_file: str = "") -> Optional[str]:
+    """Book received quantity against a purchase order line and move the PO status on."""
+    items = po.get("items", [])
+    for pit in items:
+        same = (pit.get("product_id") and pit["product_id"] == product_id) or pit.get("name") == product_name
+        if same:
+            pit["received_qty"] = float(pit.get("received_qty") or 0) + qty
+            break
+    if mark_full:
+        for pit in items:
+            pit["received_qty"] = float(pit.get("qty") or 0)
+    pending = sum(max(0, float(i.get("qty", 0)) - float(i.get("received_qty") or 0)) for i in items)
+    received_any = any(float(i.get("received_qty") or 0) > 0 for i in items)
+    status = "Fully Received" if pending <= 0 else ("Partially Received" if received_any else po.get("status"))
+    await db.purchase_orders.update_one({"id": po["id"]}, {"$set": {
+        "items": items, "status": status, "updated_at": now_iso(),
+        "supplier_invoice_no": invoice_no or po.get("supplier_invoice_no", ""),
+        "supplier_invoice_file": invoice_file or po.get("supplier_invoice_file", ""),
+        "received_at": now_iso(), "received_by": user["name"]}})
+    await log(user, "update", "purchase_orders",
+              f"Goods received against {po['number']} - {status}", po["number"],
+              [{"field": "status", "from": po.get("status"), "to": status}])
+    await notify([po.get("created_by")] + await admin_ids(), f"Purchase order {status.lower()}",
+                 f"{po['number']} from {po.get('supplier_name')} was marked {status}.",
+                 "success", "/app/purchase-orders")
+    return status
 
 
 @router.post("/inventory/move")
@@ -250,7 +283,18 @@ async def stock_move(body: StockIn, user: dict = Depends(require("inventory", "e
         await notify(await admin_ids(), "Low stock alert",
                      f"{inv.get('product_name')} is down to {new_qty} {''}units (minimum {inv.get('min_stock')}).",
                      "warning", "/app/inventory")
-    return clean(move)
+    po_status = None
+    if body.po_id and body.direction == "in":
+        from ..security import scope_filter
+        po = await db.purchase_orders.find_one(scope_filter(user, {"id": body.po_id}), {"_id": 0})
+        if not po:
+            raise HTTPException(404, "Purchase order not found or you do not have access to it.")
+        po_status = await _apply_po_receipt(user, po, body.product_id, inv.get("product_name"),
+                                            body.qty, body.mark_fully_received,
+                                            body.reference or "", body.invoice_file or "")
+        await db.stock_moves.update_one({"id": move["id"]}, {"$set": {
+            "po_number": po.get("number"), "po_id": po["id"]}})
+    return {**clean(move), "po_status": po_status}
 
 
 @router.get("/inventory/moves")
@@ -301,7 +345,132 @@ class ReceiveIn(BaseModel):
     supplier_name: Optional[str] = ""
     supplier_invoice_no: Optional[str] = ""
     supplier_invoice_file: Optional[str] = ""
+    supplier_invoice_date: Optional[str] = ""
+    supplier_gstin: Optional[str] = ""
+    freight: float = 0
+    other_charges: float = 0
+    bill_total: float = 0
+    mark_fully_received: bool = False
     items: List[ReceiveItem] = []
+
+
+# ---------------- Reading a supplier bill with a vision model ----------------
+@router.post("/inventory/ocr-invoice")
+async def ocr_invoice(file: UploadFile = File(...), po_id: str = Form(""),
+                      user: dict = Depends(require("inventory", "edit"))):
+    """Read a photographed or PDF supplier bill and match it to products / PO lines."""
+    raw = await file.read()
+    if not raw:
+        raise HTTPException(400, "The uploaded file is empty.")
+    if len(raw) > 12 * 1024 * 1024:
+        raise HTTPException(400, "Please upload a bill smaller than 12 MB.")
+    try:
+        parsed = await read_supplier_bill(raw, file.filename or "bill", file.content_type or "")
+    except Exception as e:
+        raise HTTPException(502, f"The bill could not be read automatically. {e}")
+
+    products = await db.products.find({"active": True}, {"_id": 0, "id": 1, "name": 1, "sku": 1,
+                                                        "category": 1, "uom": 1, "tax_rate": 1}).to_list(1000)
+    po = None
+    if po_id:
+        from ..security import scope_filter
+        po = await db.purchase_orders.find_one(scope_filter(user, {"id": po_id}), {"_id": 0})
+
+    warnings, items = [], []
+    for row in parsed.get("items") or []:
+        name = (row.get("name") or "").strip()
+        if not name:
+            continue
+        qty = float(row.get("qty") or 0)
+        rate = float(row.get("rate") or 0)
+        if not rate and qty and row.get("amount"):
+            rate = round(float(row["amount"]) / qty, 2)
+        best, score = None, 0.0
+        for p in products:
+            s = max(similar(name, p.get("name", "")), similar(name, p.get("sku", "")))
+            if s > score:
+                best, score = p, s
+        matched = best if score >= 0.82 else None
+        if best and not matched and score >= 0.6:
+            warnings.append(f"\u201c{name}\u201d looks close to \u201c{best['name']}\u201d but was not matched "
+                            f"automatically. Correct the product name if they are the same item.")
+        po_line = None
+        if po:
+            bl, bs = None, 0.0
+            for pit in po.get("items", []):
+                s = similar(name, pit.get("name", ""))
+                if matched and pit.get("product_id") == matched["id"]:
+                    s = 1.0
+                if s > bs:
+                    bl, bs = pit, s
+            if bs >= 0.8:
+                po_line = bl
+        ordered = float((po_line or {}).get("qty") or 0)
+        received = float((po_line or {}).get("received_qty") or 0)
+        if po_line and qty > max(0, ordered - received) + 0.001:
+            warnings.append(f"{name}: bill quantity {qty:g} is more than the {max(0, ordered - received):g} "
+                            f"still pending on {po.get('number')}.")
+        items.append({
+            "name": matched["name"] if matched else name,
+            "bill_name": name,
+            "product_id": matched["id"] if matched else "",
+            "sku": matched["sku"] if matched else "",
+            "match_score": round(score, 2),
+            "is_new": not matched,
+            "qty": qty,
+            "price": rate,
+            "tax_rate": float(row.get("tax_rate") or (matched or {}).get("tax_rate") or 18),
+            "uom": row.get("uom") or (matched or {}).get("uom") or "Nos",
+            "category": (matched or {}).get("category", ""),
+            "hsn": row.get("hsn", ""),
+            "po_ordered_qty": ordered,
+            "po_received_qty": received,
+            "po_price": float((po_line or {}).get("price") or 0),
+            "po_matched": bool(po_line),
+        })
+
+    freight = float(parsed.get("freight") or 0)
+    other = float(parsed.get("other_charges") or 0)
+    bill_total = float(parsed.get("bill_total") or 0)
+    line_value = sum(i["qty"] * i["price"] for i in items)
+    line_tax = sum(i["qty"] * i["price"] * i["tax_rate"] / 100 for i in items)
+    computed = round(line_value + line_tax + freight + other - float(parsed.get("discount") or 0), 2)
+    if bill_total and abs(computed - bill_total) > max(5, bill_total * 0.02):
+        warnings.append(f"The lines we read add up to Rs. {computed:,.2f} but the bill total says "
+                        f"Rs. {bill_total:,.2f}. Please check the quantities and rates.")
+    po_total = float((po or {}).get("total") or 0)
+    if po and bill_total and abs(bill_total - po_total) > max(5, po_total * 0.02):
+        warnings.append(f"Bill total Rs. {bill_total:,.2f} does not match purchase order "
+                        f"{po.get('number')} total Rs. {po_total:,.2f}.")
+    new_items = [i["bill_name"] for i in items if i["is_new"]]
+    if new_items:
+        warnings.append("Not in your catalogue yet: " + ", ".join(new_items)
+                        + ". They will be created when you receive the goods.")
+
+    supplier_name = (parsed.get("supplier_name") or "").strip()
+    supplier = None
+    if supplier_name:
+        for s in await db.suppliers.find({}, {"_id": 0, "id": 1, "name": 1, "company": 1}).to_list(300):
+            if max(similar(supplier_name, s.get("name", "")), similar(supplier_name, s.get("company", ""))) >= 0.6:
+                supplier = s
+                break
+    await log(user, "create", "inventory",
+              f"Read supplier bill {parsed.get('invoice_number') or file.filename} with OCR",
+              parsed.get("invoice_number") or "")
+    return {
+        "supplier_name": supplier["name"] if supplier else supplier_name,
+        "supplier_id": (supplier or {}).get("id", ""),
+        "supplier_matched": bool(supplier),
+        "supplier_gstin": parsed.get("supplier_gstin", ""),
+        "invoice_number": parsed.get("invoice_number", ""),
+        "invoice_date": parsed.get("invoice_date", ""),
+        "items": items, "freight": freight, "other_charges": other,
+        "discount": float(parsed.get("discount") or 0),
+        "bill_total": bill_total, "computed_total": computed,
+        "po_number": (po or {}).get("number", ""), "po_total": po_total,
+        "total_mismatch": bool(po and bill_total and abs(bill_total - po_total) > max(5, po_total * 0.02)),
+        "warnings": warnings, "file_name": file.filename,
+    }
 
 
 @router.post("/inventory/receive")
@@ -391,6 +560,9 @@ async def receive_goods(body: ReceiveIn, user: dict = Depends(require("inventory
 
     status = None
     if po:
+        if body.mark_fully_received:
+            for pit in po.get("items", []):
+                pit["received_qty"] = float(pit.get("qty") or 0)
         pending = sum(max(0, float(i.get("qty", 0)) - float(i.get("received_qty") or 0)) for i in po.get("items", []))
         received_any = any(float(i.get("received_qty") or 0) > 0 for i in po.get("items", []))
         status = "Fully Received" if pending <= 0 else ("Partially Received" if received_any else po.get("status"))
@@ -414,6 +586,17 @@ async def receive_goods(body: ReceiveIn, user: dict = Depends(require("inventory
                          f"{i2.get('product_name')} is still at {i2.get('qty')} (minimum {i2.get('min_stock')}).",
                          "warning", "/app/inventory")
 
+    await db.goods_receipts.insert_one({
+        "id": new_id(), "number": await next_number("grn"), "po_id": body.po_id or "",
+        "po_number": (po or {}).get("number", ""), "supplier_name": supplier,
+        "supplier_invoice_no": body.supplier_invoice_no or "",
+        "supplier_invoice_date": body.supplier_invoice_date or "",
+        "supplier_gstin": body.supplier_gstin or "",
+        "supplier_invoice_file": body.supplier_invoice_file or "",
+        "freight": body.freight, "other_charges": body.other_charges,
+        "bill_total": body.bill_total, "lines": len(moves), "po_status": status,
+        "created_by": user["id"], "created_by_name": user["name"], "created_at": now_iso(),
+    })
     return {"ok": True, "received": len(moves), "po_status": status,
             "created_products": created_products}
 

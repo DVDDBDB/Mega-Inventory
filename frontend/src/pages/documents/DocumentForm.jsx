@@ -135,9 +135,19 @@ export const DocumentForm = ({ kind, open, onOpenChange, doc, presetLeadId, onSa
       "tax_total", "total", "paid_amount", "attachments", "kind", "assigned_to", "source_doc"]
       .forEach((k) => delete payload[k]);
     try {
+      let res;
       if (editing) await api.patch(`/documents/${kind}/${doc.id}`, payload);
-      else await api.post(`/documents/${kind}`, payload);
+      else res = await api.post(`/documents/${kind}`, payload);
       toast.success(`${cfg.singular} ${editing ? "updated" : "created"}`);
+      const so = res?.data?.stock_out;
+      if (so?.lines) {
+        toast.info(`Stock issued for ${so.lines} product line${so.lines > 1 ? "s" : ""}`);
+      }
+      if (so?.created_products?.length) {
+        toast.warning(`Not in the catalogue, created with negative stock: ${so.created_products.join(", ")}`);
+      } else if (so?.negative?.length) {
+        toast.warning(`Negative stock now: ${so.negative.map((n) => `${n.name} (${n.qty})`).join(", ")}`);
+      }
       onSaved?.();
       onOpenChange(false);
     } catch (err) {

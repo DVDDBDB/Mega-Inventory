@@ -1,0 +1,70 @@
+{
+  "summary": "Frontend-only end-to-end review completed for all six P0 features and requested regressions. Stock audit approve/reject, negative-stock presentation, manual PO stock-in, OCR extraction/receipt, invoice auto stock-out and notifications, CRM conversion, document conversion chain, and core navigation worked. One required Movement history detail is missing, plus minor responsive/accessibility issues.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {
+        "component": "Inventory Movement history",
+        "issue": "The Ref column renders the internal movement number (for example STK-0016) and never renders the movement reference/invoice number. After creating INV-0010, its Stock Out row showed STK-0016, Stock Out, and Dispatched against invoice, but not INV-0010. This prevents the required invoice-reference verification and similarly hides supplier invoice/PO references.",
+        "selector": "[data-testid='tab-moves'] + table; Inventory.jsx moveColumns[number]",
+        "priority": "HIGH"
+      },
+      {
+        "component": "DocumentView and LeadDetail sheets",
+        "issue": "Opening document/lead sheets repeatedly logs Radix accessibility errors: DialogContent requires DialogTitle and is missing Description/aria-describedby.",
+        "selector": "[role='dialog']",
+        "priority": "MEDIUM"
+      }
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {
+        "screen": "Inventory mobile at 390x844",
+        "issues": [
+          "Document scrollWidth is 400px at a 390px viewport, producing a small horizontal overflow."
+        ]
+      },
+      {
+        "screen": "Dashboard/Analytics charts",
+        "issues": [
+          "Repeated Recharts console warnings report width(-1) and height(-1), indicating charts render before their container has valid dimensions."
+        ]
+      },
+      {
+        "screen": "Lead detail follow-up",
+        "issues": [
+          "Saving a follow-up reloads/remounts the sheet and returns the user from Follow-ups to Overview instead of preserving the active tab."
+        ]
+      }
+    ]
+  },
+  "test_report_links": [
+    "/app/test_reports/iteration_1.json"
+  ],
+  "action_items": [
+    "Add the business reference (invoice number, supplier invoice number, or PO number) to Movement history; retain the movement ID in a separate column if needed.",
+    "Fix the Add stock PO filter in Inventory.jsx so only POs containing the selected product with pending quantity are offered; the current condition uses `product_id matches OR pending_qty > 0`, which can expose unrelated open POs.",
+    "Add accessible Sheet/Dialog titles and descriptions to DocumentView and LeadDetail.",
+    "Remove the 10px mobile horizontal overflow and preserve the active LeadDetail tab after follow-up save."
+  ],
+  "critical_code_review_comments": [
+    "Inventory.jsx `posForProduct` uses `i.product_id === form.product_id || i.pending_qty > 0`; this admits every PO with any pending line. Use a product match combined with positive pending quantity to avoid booking stock against and potentially fully closing an unrelated PO.",
+    "Inventory.jsx labels the movement number as Ref (`r.number`) but does not render `r.reference`, which is why INV-0010 is absent from the UI despite the movement being created.",
+    "DocumentView and LeadDetail use SheetContent without an accessible DialogTitle/Description, matching the runtime Radix errors observed in the browser console."
+  ],
+  "updated_files": [
+    "/app/test_reports/iteration_1.json"
+  ],
+  "success_rate": {
+    "backend": "not tested (frontend-only request)",
+    "frontend": "92%"
+  },
+  "seed_data_creation": "Created and persisted UI test data: approved AUDI-0003 (+2 stock), rejected AUDI-0004 (no stock change), fully received PO-0008 via manual stock-in, OCR receipt SP/2026/1184 (3 Stock In lines and new Unlisted Foam Insert Sheet), invoice INV-0010 with T1 Unknown Gear 100002 at -3 stock, converted customer CUST-0009 from T1 Convert Lead 100015, and conversion chain QT-0013 -> PI-0010 -> INV-0011. Inventory quantities/statuses were intentionally changed by these flows.",
+  "should_call_test_agent_after_fix": true,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Backend suites were intentionally skipped per request. Verified: negative banner/red badge/tinted row; four Inventory tabs and audit columns; audit live variance, pending, approve correction, reject remark validation/no correction; manual PO stock-in and persisted Fully Received status; OCR Reading state, invoice SP/2026/1184, date 2026-05-12, GSTIN 24AABCS1429B1ZQ (matches /tmp/bill.png generator), freight 850, total 31058, 3 lines/new-item/mismatch warnings and Stock In rows; invoice auto stock-out/negative product/admin notification; converted lead removed from Leads/Pipeline, follow-up moved to Completed, customer CUST-0009; quotation-to-proforma-to-invoice; PO/Receivables/Analytics/Staff pages; barcode dialog and invalid-code toast. Re-test Movement history reference after fix and test the PO filter with an unrelated pending PO.",
+  "rca_of_the_issue": "Movement references are present in the domain flow but the frontend table defines its Ref column using `r.number`, the stock movement identifier, and omits `r.reference`. Separately, the PO picker predicate uses OR instead of requiring both selected-product match and pending quantity, so unrelated pending POs can appear."
+}
