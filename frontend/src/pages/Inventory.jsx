@@ -6,7 +6,8 @@ import {
 import { useNavigate } from "react-router-dom";
 import { ReceiveGoodsDialog } from "./inventory/ReceiveGoodsDialog";
 import { StockAuditPanel } from "./inventory/StockAuditPanel";
-import { Camera, CameraOff, ClipboardList, PackageCheck, TrendingDown } from "lucide-react";
+import { Camera, CameraOff, PackageCheck, TrendingDown, Printer, Barcode } from "lucide-react";
+import { printBarcodes, downloadBarcodeSheet } from "@/lib/barcode";
 import { toast } from "sonner";
 import { api, errMsg } from "@/lib/api";
 import { downloadCSV, fdatetime, money } from "@/lib/format";
@@ -135,7 +136,7 @@ export default function Inventory() {
   };
 
   const posForProduct = openPos.filter((p) =>
-    p.items?.some((i) => i.product_id === form.product_id || i.pending_qty > 0));
+    p.items?.some((i) => i.product_id === form.product_id && i.pending_qty > 0));
 
   const submitMove = async (e) => {
     e.preventDefault();
@@ -202,7 +203,15 @@ export default function Inventory() {
   ];
 
   const moveColumns = [
-    { key: "number", label: "Ref", render: (r) => <span className="num text-xs text-muted-foreground">{r.number}</span> },
+    {
+      key: "number", label: "Reference",
+      render: (r) => (
+        <div className="min-w-0">
+          <p className="num truncate text-sm font-semibold">{r.reference || r.po_number || "\u2014"}</p>
+          <p className="num truncate text-[11px] text-muted-foreground">{r.number}</p>
+        </div>
+      ),
+    },
     { key: "product_name", label: "Product", render: (r) => <span className="text-sm font-medium">{r.product_name}</span> },
     {
       key: "direction", label: "Movement",
@@ -276,6 +285,16 @@ export default function Inventory() {
               <ScanLine className="h-4 w-4" /> Scan barcode
             </Button>
             {rows.length > 0 && (
+              <>
+                <Button variant="outline" onClick={() => printBarcodes(rows, "Megatronix Vision", 1)} data-testid="print-stickers">
+                  <Printer className="h-4 w-4" /> Print stickers
+                </Button>
+                <Button variant="outline" onClick={() => downloadBarcodeSheet(rows, "Megatronix Vision", 1)} data-testid="download-stickers">
+                  <Barcode className="h-4 w-4" /> Download stickers
+                </Button>
+              </>
+            )}
+            {rows.length > 0 && (
               <Button variant="outline" onClick={() => {
                 downloadCSV(rows.map((r) => ({
                   Product: r.product_name, SKU: r.sku, Category: r.category, Barcode: r.barcode,
@@ -329,14 +348,16 @@ export default function Inventory() {
             {reorder.length > 0 && <span className="num ml-1.5 rounded-full bg-destructive px-1.5 text-[10px] font-bold text-destructive-foreground">{reorder.length}</span>}
           </TabsTrigger>
           <TabsTrigger value="moves" data-testid="tab-moves">Movement history</TabsTrigger>
-          <TabsTrigger value="audits" data-testid="tab-audits">
-            Stock audit
-            {audits.filter((a) => a.status === "Pending Approval").length > 0 && (
-              <span className="num ml-1.5 rounded-full bg-warning px-1.5 text-[10px] font-bold text-warning-foreground">
-                {audits.filter((a) => a.status === "Pending Approval").length}
-              </span>
-            )}
-          </TabsTrigger>
+          {can("stock_audit", "view") && (
+            <TabsTrigger value="audits" data-testid="tab-audits">
+              Stock audit
+              {audits.filter((a) => a.status === "Pending Approval").length > 0 && (
+                <span className="num ml-1.5 rounded-full bg-warning px-1.5 text-[10px] font-bold text-warning-foreground">
+                  {audits.filter((a) => a.status === "Pending Approval").length}
+                </span>
+              )}
+            </TabsTrigger>
+          )}
         </TabsList>
 
         <TabsContent value="stock" className="mt-5 space-y-4">
@@ -404,7 +425,7 @@ export default function Inventory() {
         </TabsContent>
 
         <TabsContent value="audits" className="mt-5">
-          <StockAuditPanel stock={rows} audits={audits} onDone={load} />
+          {can("stock_audit", "view") && <StockAuditPanel stock={rows} audits={audits} onDone={load} />}
         </TabsContent>
 
       </Tabs>

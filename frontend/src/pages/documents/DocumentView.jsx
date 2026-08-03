@@ -7,7 +7,7 @@ import { api, errMsg } from "@/lib/api";
 import { fdate, fdatetime, money } from "@/lib/format";
 import { useAuth } from "@/context/AuthContext";
 import { Button } from "@/components/ui/button";
-import { Sheet, SheetContent } from "@/components/ui/sheet";
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { StatusBadge } from "@/components/common/StatusBadge";
 import { Separator } from "@/components/ui/separator";
@@ -57,6 +57,10 @@ export const DocumentView = ({ kind, docId, open, onOpenChange, onChanged, onEdi
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="right" className="w-full overflow-y-auto scroll-slim p-0 sm:max-w-3xl">
+        <SheetTitle className="sr-only">{doc?.number || cfg.singular}</SheetTitle>
+        <SheetDescription className="sr-only">
+          {cfg.singular} details, status, payments and email actions.
+        </SheetDescription>
         {loading || !doc ? (
           <div className="grid h-full place-items-center"><Loader2 className="h-6 w-6 animate-spin text-primary" /></div>
         ) : (

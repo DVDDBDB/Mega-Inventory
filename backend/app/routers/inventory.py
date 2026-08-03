@@ -47,6 +47,7 @@ class ProductIn(BaseModel):
     name: str
     sku: str
     category: str
+    model_no: Optional[str] = ""
     description: Optional[str] = ""
     purchase_cost: float = 0
     selling_price: Optional[float] = None
@@ -107,6 +108,7 @@ async def create_product(body: ProductIn, user: dict = Depends(admin_only)):
     await db.inventory.insert_one({
         "id": new_id(), "product_id": doc["id"], "product_name": doc["name"], "sku": doc["sku"],
         "category": doc["category"], "barcode": doc["barcode"], "qty": 0, "reserved": 0,
+        "model_no": doc.get("model_no", ""),
         "min_stock": doc["min_stock"], "purchase_cost": doc["purchase_cost"],
         "selling_price": doc["selling_price"], "supplier": "", "created_at": now_iso(),
         "updated_at": now_iso(),
@@ -126,6 +128,7 @@ async def update_product(pid: str, body: ProductIn, user: dict = Depends(admin_o
     await db.products.update_one({"id": pid}, {"$set": upd})
     await db.inventory.update_one({"product_id": pid}, {"$set": {
         "product_name": upd["name"], "sku": upd["sku"], "category": upd["category"],
+        "model_no": upd.get("model_no", ""),
         "min_stock": upd["min_stock"], "purchase_cost": upd["purchase_cost"],
         "selling_price": upd["selling_price"]}})
     await log(user, "update", "settings", f"Updated product {old.get('name')}", old.get("sku"), diff(old, upd))

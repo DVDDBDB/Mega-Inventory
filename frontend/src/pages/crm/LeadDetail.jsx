@@ -11,7 +11,7 @@ import { useAuth } from "@/context/AuthContext";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { Sheet, SheetContent } from "@/components/ui/sheet";
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
@@ -48,9 +48,9 @@ export const LeadDetail = ({ leadId, open, onOpenChange, onChanged, onEdit }) =>
     next_action: "Call back", status: "Completed", lead_status: "",
   });
 
-  const load = async () => {
+  const load = async (silent = false) => {
     if (!leadId) return;
-    setLoading(true);
+    if (!silent) setLoading(true);
     try {
       const { data } = await api.get(`/leads/${leadId}`);
       setData(data);
@@ -104,7 +104,7 @@ export const LeadDetail = ({ leadId, open, onOpenChange, onChanged, onEdit }) =>
       }
       toast.success("Follow-up saved" + (fu.next_date ? " and next one scheduled" : ""));
       setFu({ ...fu, remarks: "" });
-      await load();
+      await load(true);
       onChanged?.();
     } catch (err) {
       toast.error(errMsg(err));
@@ -134,6 +134,10 @@ export const LeadDetail = ({ leadId, open, onOpenChange, onChanged, onEdit }) =>
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="right" className="w-full overflow-y-auto scroll-slim p-0 sm:max-w-2xl">
+        <SheetTitle className="sr-only">{lead?.customer_name || "Lead"}</SheetTitle>
+        <SheetDescription className="sr-only">
+          Lead overview, follow-ups, timeline and documents.
+        </SheetDescription>
         {loading || !lead ? (
           <div className="grid h-full place-items-center"><Loader2 className="h-6 w-6 animate-spin text-primary" /></div>
         ) : (

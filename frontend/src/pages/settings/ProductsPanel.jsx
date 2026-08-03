@@ -14,11 +14,11 @@ import {
 } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Field } from "@/pages/crm/LeadForm";
-import { downloadBarcode, printBarcodes } from "@/lib/barcode";
+import { downloadBarcode, downloadBarcodeSheet, printBarcodes } from "@/lib/barcode";
 import { Barcode, Printer, Wand2 } from "lucide-react";
 
 const blank = {
-  name: "", sku: "", category: "", description: "", purchase_cost: 0, selling_price: "",
+  name: "", sku: "", category: "", model_no: "", description: "", purchase_cost: 0, selling_price: "",
   tax_rate: 18, uom: "Nos", min_stock: 5, barcode: "", image: "", active: true,
 };
 
@@ -77,7 +77,7 @@ export const ProductsPanel = ({ markup = 40 }) => {
       render: (r) => (
         <div className="min-w-0">
           <p className="truncate text-sm font-semibold">{r.name}</p>
-          <p className="num truncate text-xs text-muted-foreground">{r.sku} . {r.barcode}</p>
+          <p className="num truncate text-xs text-muted-foreground">{r.sku} . {r.model_no || r.sku} . {r.barcode}</p>
         </div>
       ),
     },
@@ -119,9 +119,14 @@ export const ProductsPanel = ({ markup = 40 }) => {
           <Input value={q} onChange={(e) => setQ(e.target.value)} className="pl-9" placeholder="Search products by name, SKU or barcode" />
         </div>
         {rows.length > 0 && (
-          <Button variant="outline" onClick={() => printBarcodes(rows, "Megatronix Vision", 1)} data-testid="print-all-bc">
-            <Printer className="h-4 w-4" /> Print all labels
-          </Button>
+          <>
+            <Button variant="outline" onClick={() => printBarcodes(rows, "Megatronix Vision", 1)} data-testid="print-all-bc">
+              <Printer className="h-4 w-4" /> Print all stickers
+            </Button>
+            <Button variant="outline" onClick={() => downloadBarcodeSheet(rows, "Megatronix Vision", 1)} data-testid="download-all-bc">
+              <Barcode className="h-4 w-4" /> Download stickers
+            </Button>
+          </>
         )}
         <Button onClick={() => { setEditing(null); setForm(blank); setOpen(true); }} data-testid="new-product">
           <Plus className="h-4 w-4" /> Add product

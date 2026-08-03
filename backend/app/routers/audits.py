@@ -29,7 +29,7 @@ class DecisionIn(BaseModel):
 
 
 @router.get("/stock-audits")
-async def list_audits(user: dict = Depends(require("inventory", "view")),
+async def list_audits(user: dict = Depends(require("stock_audit", "view")),
                       status: Optional[str] = None):
     f = {} if user.get("role") == "admin" else {"created_by": user["id"]}
     if status and status != "all":
@@ -38,7 +38,7 @@ async def list_audits(user: dict = Depends(require("inventory", "view")),
 
 
 @router.post("/stock-audits")
-async def create_audit(body: AuditIn, user: dict = Depends(require("inventory", "edit"))):
+async def create_audit(body: AuditIn, user: dict = Depends(require("stock_audit", "add"))):
     if not body.items:
         raise HTTPException(400, "Enter the counted quantity for at least one product.")
     lines, variance_lines = [], 0
@@ -81,7 +81,7 @@ async def create_audit(body: AuditIn, user: dict = Depends(require("inventory", 
 
 
 @router.get("/stock-audits/{aid}")
-async def get_audit(aid: str, user: dict = Depends(require("inventory", "view"))):
+async def get_audit(aid: str, user: dict = Depends(require("stock_audit", "view"))):
     f = {"id": aid} if user.get("role") == "admin" else {"id": aid, "created_by": user["id"]}
     doc = await db.stock_audits.find_one(f, {"_id": 0})
     if not doc:
