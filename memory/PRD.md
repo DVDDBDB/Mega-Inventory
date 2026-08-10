@@ -74,6 +74,15 @@ Real backend: FastAPI + MongoDB + JWT + bcrypt. Frontend: React, Tailwind, shadc
     company name, product name, price, barcode and the **model number printed below the barcode**.
     Products now carry an optional Model number field that falls back to the SKU.
 
+## Mobile (v4 — June 2026)
+29. **Installable PWA** — `public/manifest.json` (standalone, start_url `/app/dashboard`, amber shield
+    icon set incl. maskable), `public/sw.js` (offline navigation fallback + asset cache, never caches
+    `/api`), `public/offline.html`, registration in `src/index.js`, `src/lib/pwa.js` (`useInstallPrompt`)
+    and a dismissible install banner (`components/common/InstallPrompt.jsx`) plus an install card on
+    My Profile. Verified: service worker active and controlling, offline screen renders, manifest and all
+    icons served. Android/desktop Chrome shows "Install app"; iOS uses Share -> Add to Home Screen.
+    An APK can be generated for free from the deployed URL with pwabuilder.com if a store build is needed.
+
 ## Known limitation
 - SMTP credentials are not configured yet, so every outgoing email is stored in
   **Admin Settings -> Email outbox** instead of being delivered. Adding host/user/password in

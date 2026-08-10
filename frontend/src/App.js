@@ -5,6 +5,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { AuthProvider } from "@/context/AuthContext";
 import { ThemeProvider } from "@/context/ThemeContext";
 import { AppShell, RequireAdmin, RequireModule } from "@/components/layout/AppShell";
+import { InstallPrompt } from "@/components/common/InstallPrompt";
 
 import Login from "@/pages/auth/Login";
 import Signup from "@/pages/auth/Signup";
@@ -52,6 +53,7 @@ export default function App() {
               <Route path="*" element={<Navigate to="/app/dashboard" replace />} />
             </Routes>
             <Toaster position="top-right" richColors closeButton />
+            <InstallPrompt />
           </AuthProvider>
         </BrowserRouter>
       </TooltipProvider>

@@ -1,10 +1,11 @@
 import React, { useRef, useState } from "react";
-import { Camera, KeyRound, Loader2, Monitor, Moon, Save, Sun, User2 } from "lucide-react";
+import { Camera, KeyRound, Loader2, Monitor, Moon, Save, Smartphone, Sun, User2 } from "lucide-react";
 import { toast } from "sonner";
 import { api, errMsg } from "@/lib/api";
 import { fdatetime } from "@/lib/format";
 import { useAuth } from "@/context/AuthContext";
 import { useTheme } from "@/context/ThemeContext";
+import { useInstallPrompt } from "@/lib/pwa";
 import { PageHeader } from "@/components/common/PageHeader";
 import { StatusBadge } from "@/components/common/StatusBadge";
 import { UserAvatar } from "@/components/common/UserAvatar";
@@ -14,12 +15,40 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Field } from "@/pages/crm/LeadForm";
 import { cn } from "@/lib/utils";
 
-const ROLE_LABEL = { admin: "Administrator", sales: "Sales Staff", telecaller: "Telecaller", staff: "Other Staff" };
+const ROLE_LABEL = { admin: "Administrator", sales: "Sales Staff", telecaller: "Telecaller", accountant: "Accountant", staff: "Other Staff" };
 const THEMES = [
   { key: "light", label: "Light", icon: Sun },
   { key: "dark", label: "Dark", icon: Moon },
   { key: "system", label: "System", icon: Monitor },
 ];
+
+const InstallCard = () => {
+  const { canInstall, install, installed, ios } = useInstallPrompt();
+  if (installed) {
+    return (
+      <p className="mt-3 rounded-lg border border-success/40 bg-success-soft px-3 py-2 text-xs font-medium text-success"
+        data-testid="install-card">
+        <Smartphone className="mr-1.5 inline h-3.5 w-3.5" /> Running as an installed app on this device.
+      </p>
+    );
+  }
+  if (!canInstall && !ios) return null;
+  return (
+    <div className="mt-3 rounded-lg border border-primary/30 bg-primary-soft/50 px-3 py-2.5" data-testid="install-card">
+      <p className="text-xs font-semibold">Use this on your phone</p>
+      <p className="mt-0.5 text-[11px] text-muted-foreground">
+        {canInstall
+          ? "Install it on this device and it opens full screen with its own icon."
+          : "In Safari, tap Share and then \u201cAdd to Home Screen\u201d."}
+      </p>
+      {canInstall && (
+        <Button size="sm" variant="soft" className="mt-2 w-full" data-testid="profile-install-btn" onClick={install}>
+          <Smartphone className="h-3.5 w-3.5" /> Install app
+        </Button>
+      )}
+    </div>
+  );
+};
 
 export default function Profile() {
   const { user, setUser } = useAuth();
@@ -91,6 +120,7 @@ export default function Profile() {
             <Row label="Department" value={user?.department || "\u2014"} />
             <Row label="Account created" value={fdatetime(user?.created_at)} />
             <Row label="Last login" value={fdatetime(user?.last_login)} />
+            <InstallCard />
           </CardContent>
         </Card>
 

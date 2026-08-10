@@ -11,7 +11,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { UserAvatar } from "@/components/common/UserAvatar";
 import { cn } from "@/lib/utils";
 
-const ROLE_LABEL = { admin: "Administrator", sales: "Sales Staff", telecaller: "Telecaller", staff: "Staff" };
+const ROLE_LABEL = { admin: "Administrator", sales: "Sales Staff", telecaller: "Telecaller", accountant: "Accountant", staff: "Staff" };
 
 export const Topbar = ({ onMenu, onPalette }) => {
   const { user } = useAuth();

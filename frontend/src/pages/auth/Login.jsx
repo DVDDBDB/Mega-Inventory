@@ -14,6 +14,7 @@ const DEMO = [
   { label: "Admin", email: "ai.jaineel@gmail.com", password: "Admin@123" },
   { label: "Sales Staff", email: "rohan.sales@megatronixvision.com", password: "Staff@123" },
   { label: "Telecaller", email: "nikhil.tele@megatronixvision.com", password: "Staff@123" },
+  { label: "Accountant", email: "accounts@megatronixvision.com", password: "Staff@123" },
 ];
 
 export default function Login() {
